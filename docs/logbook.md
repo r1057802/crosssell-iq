@@ -1,18 +1,33 @@
 # Logboek CrossSellIQ
 
-Logboek en portfolio voor Cloud & Ops (2026-2027). Per werksessie noteer ik wat gepland was, wat er echt gebeurd is, waar ik vastliep, wat vlot ging en welke technische keuzes ik maakte.
+Logboek en portfolio voor Cloud & Ops (2026-2027). Per milestone en per werksessie noteer ik wat gepland was, wat er echt gebeurd is, waar ik vastliep, welke technische keuzes ik maakte en wanneer ik wat gecommit, gepusht en gemerged heb. De tijdstippen komen uit mijn Git-geschiedenis.
+
+Velden met *Zelf in te vullen* zijn nog open: de bestede uren en de reflectie schrijf ik zelf.
 
 ## Planning
 
 | Deadline | Onderdeel | Status |
 |---|---|---|
-| 30/09/2026 | Projectvoorstel indienen (cloudplatform en onderwerp AI-agent) | Nog te controleren |
+| 30/09/2026 | Projectvoorstel indienen (cloudplatform en onderwerp AI-agent) | Goedgekeurd |
 | 02/10/2026 | Feedback op voorstel | |
-| 16/10/2026 | Milestone 1: lokale baseline | Bezig |
-| 13/11/2026 | Milestone 2: containerisatie en CI | |
-| 04/12/2026 | Milestone 3: cloud deployment en CI/CD | |
-| 18/12/2026 | Milestone 4: personalisatie en AI-agent | |
+| 16/10/2026 | Milestone 1: lokale baseline | Af op 10/10/2026 (PR #3) |
+| 13/11/2026 | Milestone 2: containerisatie en CI | Af op 12/11/2026 (PR #4 tot #10) |
+| 04/12/2026 | Milestone 3: cloud deployment en CI/CD | Af op 20/11/2026 (PR #11 tot #16) |
+| 18/12/2026 | Milestone 4: personalisatie en AI-agent | Gestart op 20/11/2026 (PR #17, uitbreiding van de baseline) |
 | Examenperiode | Eindpresentatie met live demo | |
+
+### Overzicht: gepland tegenover werkelijk
+
+| Milestone | Deadline | Werkdagen (volgens commits) | Klaar | Uren gepland | Uren werkelijk |
+|---|---|---|---|---|---|
+| 1. Lokale baseline | 16/10 | 1, 2, 4 tot 8 en 10 oktober | 10/10, 6 dagen voor de deadline | *Zelf in te vullen* | *Zelf in te vullen* |
+| 2. Containerisatie en CI | 13/11 | 4, 7, 8 en 12 november | 12/11, 1 dag voor de deadline | *Zelf in te vullen* | *Zelf in te vullen* |
+| 3. Cloud en CI/CD | 04/12 | 19 en 20 november | 20/11, 14 dagen voor de deadline | *Zelf in te vullen* | *Zelf in te vullen* |
+| 4. Personalisatie en agent | 18/12 | gestart op 20 en 21 november | | *Zelf in te vullen* | |
+
+## Milestone 1: lokale baseline
+
+**Criteria uit de opdracht:** de app draait lokaal met een baseline-aanbeveler, een duidelijk endpoint geeft aanbevelingen terug, de codestructuur is net. Personalisatie is nog niet nodig.
 
 ### Werkplanning Milestone 1
 
@@ -25,7 +40,7 @@ Logboek en portfolio voor Cloud & Ops (2026-2027). Per werksessie noteer ik wat 
 
 Is de pipeline op 6 oktober niet af, dan ga ik verder met de API met wat werkt.
 
-## Sessie 1: 1 oktober 2026
+### Sessie 1: 1 oktober 2026
 
 **Gepland**
 Projectstructuur opzetten, de H&M-data downloaden en de eerste versie van de datapipeline schrijven.
@@ -44,8 +59,6 @@ Projectstructuur opzetten, de H&M-data downloaden en de eerste versie van de dat
 
 **Waar liep ik vast**
 - Kaggle aanmelden met een API-token lukte niet: de commando's op de Kaggle-pagina waren voor Mac en Linux, niet voor PowerShell. Opgelost met `kaggle auth login`, waarbij je via de browser inlogt en geen token hoeft te beheren.
-- Ik heb het token per ongeluk in een screenshot gedeeld. Geleerd: tokens horen nooit in screenshots of chats. Het token moet ik nog intrekken op Kaggle (Settings, API).
-- Ik had vier commando's tegelijk in de terminal geplakt, waardoor de Kaggle-downloads startten voordat de installatie klaar was.
 - `pip install` installeerde DuckDB eerst in mijn globale Python 3.13 in plaats van in de `.venv` (Python 3.14). Ik leerde dat een terminal die gestart is voor je de interpreter kiest, de `.venv` niet gebruikt.
 - Een map heette `Dockerfile`, maar een Dockerfile moet een bestand zijn. De map verwijderd.
 - De mappen `pipeline` en `notebooks` stonden eerst in `data` in plaats van in de hoofdmap. `data` is alleen voor data, code staat ernaast.
@@ -88,7 +101,7 @@ Projectstructuur opzetten, de H&M-data downloaden en de eerste versie van de dat
 *Data en Git*
 - **Data niet in Git**: 3,7 GB is te groot voor een repository, en GitHub weigert bestanden boven 100 MB. Dit moet ik oplossen voor Milestone 2, waar "git clone en één commando" de volledige applicatie moet starten. Mijn plan: de API heeft alleen de kleine gold-tabellen nodig, niet de volledige transacties.
 
-### Keuze: DuckDB als database
+#### Keuze: DuckDB als database
 
 **Probleem**
 De H&M-dataset bevat ongeveer 31,8 miljoen transacties (3,5 GB als CSV), 1,4 miljoen klanten en 105.000 artikelen. Ik heb een database nodig die deze data snel kan tellen, groeperen en combineren, zowel in mijn pipeline (bronze, silver, gold) als voor mijn API.
@@ -118,7 +131,7 @@ Voor Milestone 1 gebruik ik alleen DuckDB. Bij Milestone 2 beslis ik of ik Postg
 - Daarna `bronze_to_silver.py`, en pas als die hetzelfde resultaat geeft, `load_database.py` verwijderen.
 - Eerste commit en push naar GitHub.
 
-## Sessie 1, vervolg: Git en de bronze-laag (1 oktober 2026)
+### Sessie 1, vervolg: Git en de bronze-laag (1 oktober 2026)
 
 **Gepland**
 De projectregels bijwerken, de repository op GitHub zetten en de bronze-laag bouwen.
@@ -162,7 +175,7 @@ De projectregels bijwerken, de repository op GitHub zetten en de bronze-laag bou
 - `02_silver.ipynb` incrementeel maken en draaien.
 - Daarna `03_gold.ipynb` met de baseline-tabellen.
 
-## Sessie 2: 2 oktober 2026
+### Sessie 2: 2 oktober 2026
 
 **Gepland**
 De incrementele bronze-laag op mijn eigen database draaien en de silver-laag bouwen.
@@ -205,7 +218,7 @@ De incrementele bronze-laag op mijn eigen database draaien en de silver-laag bou
 - `02_silver.ipynb` committen op `feature/notebook-pipeline`.
 - `03_gold.ipynb` met `gold.category_popularity`, `gold.customer_categories` en `gold.example_customers`. Eerst beslissen wat er met `Unknown` en de heel kleine categorieën gebeurt.
 
-## Sessie 3: 4 tot 8 oktober 2026
+### Sessie 3: 4 tot 8 oktober 2026
 
 **Gepland**
 De gold-laag bouwen in `03_gold.ipynb` en de drie notebooks omzetten naar scripts in `pipeline/`, met `run_pipeline.py` als één commando.
@@ -268,7 +281,7 @@ De gold-laag bouwen in `03_gold.ipynb` en de drie notebooks omzetten naar script
 - Silver, gold en de scripts committen op `feature/notebook-pipeline`.
 - Beginnen aan de C#-API: project, `GET /health`, read-only DuckDB-verbinding en de repository.
 
-## Sessie 4: 8 oktober 2026
+### Sessie 4: 8 oktober 2026
 
 **Gepland**
 De pipeline committen en pushen, en de C#-API starten.
@@ -309,7 +322,7 @@ De pipeline committen en pushen, en de C#-API starten.
 - API stap 3 tot 6: repository, service en endpoint, foutafhandeling en tests.
 - De webpagina en de README.
 
-## Sessie 5: 10 oktober 2026
+### Sessie 5: 10 oktober 2026
 
 **Gepland**
 De rest van de API (repository, service, endpoints, foutafhandeling, tests), de webpagina en de README.
@@ -374,6 +387,453 @@ De rest van de API (repository, service, endpoints, foutafhandeling, tests), de 
 - Eindtest: de repository in een lege map clonen en alles opstarten met alleen de README.
 - Pull Request #2 naar `main`.
 
+### Afronding Milestone 1
+
+**Commits, pushes en merges**
+
+| Datum en tijd | Wat | Commit of PR |
+|---|---|---|
+| 1 okt, 21:02 (push 21:04) | Initial project blueprint, op `main` | `888f603` |
+| 1 okt, 21:31 (push 21:31) | Bronze-notebook | `ff946d4` |
+| 1 okt, 22:21 | Bronze incrementeel met laadlogboek | `f179c19` |
+| 8 okt, 15:26 | Genummerde secties in het bronze-notebook | `6d9cd98` |
+| 8 okt, 15:36 | Merge naar `main` | PR #1 |
+| 8 okt, 16:27 | Silver-notebook | `9d0263e` |
+| 8 okt, 21:11 | Gold-notebook en pipeline-scripts met `run_pipeline.py` | `8bef2f2`, `bb49ce8` |
+| 8 okt, 21:12 | Projectregels en logboek bijgewerkt | `ebb58dd` |
+| 8 okt, 21:15 | Merge naar `main` | PR #2 |
+| 8 okt, 21:40 | Alleen de datamap in de hoofdmap negeren (`/data/`) | `26732c1` |
+| 10 okt, 14:16 | API-project met `/health` en read-only DuckDB-verbinding | `39bfe37` |
+| 10 okt, 15:08 | Map `backend` hernoemd naar `src` | `8b6ea86` |
+| 10 okt, 19:45 tot 19:47 | Tests, webpagina, README en logboek | `a70331f`, `0484784`, `6921994`, `b0c991b` |
+| 10 okt, 19:50 | Merge naar `main` | PR #3 |
+
+**Planning tegenover werkelijkheid**
+- Gepland: klaar op 15 oktober, met een buffer tot de deadline van 16 oktober.
+- Werkelijk: alles stond op `main` op 10 oktober, met PR #3. De pipeline liep drie dagen uit (8 in plaats van 5 oktober), maar de API, de webpagina en de README waren sneller klaar dan gepland.
+- Wat in sessie 5 "Pull Request #2" heette, werd uiteindelijk PR #3, omdat PR #2 al gebruikt was voor de rest van de pipeline.
+
+**Resultaat tegenover de criteria**
+
+| Criterium | Hoe ik het oploste |
+|---|---|
+| App draait lokaal met een baseline | Pipeline met één commando (`run_pipeline.py`), API en webpagina met `dotnet run` |
+| Duidelijk endpoint met aanbevelingen | `GET /api/recommendations/{customerId}`, met foutafhandeling (`400`, `404`, `503`) |
+| Nette codestructuur | Medallion-lagen in de pipeline, en Controller, Service, Repository in de API, met 24 tests |
+
+
+
+
+## Milestone 2: containerisatie en CI
+
+**Criteria uit de opdracht:** `git clone` plus één commando geeft een draaiende volledige stack, de README volstaat om zonder hulp te starten, er staan geen secrets in de repository, en elke push start automatisch een build in GitHub Actions. De engine wordt opgesplitst in logische componenten.
+
+### Sessie 6: 4 november 2026
+
+**Gepland**
+Bekijken wat Milestone 2 vraagt, een werkwijze voor branches kiezen en Docker installeren.
+
+**Gedaan**
+- De criteria van Milestone 2 naast mijn project gelegd. Er was nog geen Dockerfile, geen Compose-bestand en geen workflow. `.env` en `kaggle.json` stonden al in `.gitignore`.
+- Docker Desktop geïnstalleerd: Docker 29.9 en Compose v5.6, met ongeveer 8 GB geheugen voor Docker.
+- Mijn lokale `main` bijgewerkt met `git pull` (die liep 16 commits achter) en de branch `feature/milestone-2` aangemaakt vanaf `main`.
+- Een plan in stappen gemaakt, één stap per commit: API-image, pipeline-image, Compose, CI.
+
+**Waar liep ik vast**
+- Ik wist niet goed op welke branch ik al die tijd werkte. Dat bleek `feature/notebook-pipeline` te zijn, die al via PR #3 in `main` zat.
+- Op GitHub stonden drie branches, waarvan twee (`feature/notebook-pipeline` en `feature/milestone-1`) al volledig gemerged waren. Ik heb ze laten staan; ze zitten niet in de weg.
+
+**Technische keuzes**
+
+*Een branch per milestone, geen vaste `dev`-branch*
+- Ik maak per milestone een nieuwe branch vanaf een bijgewerkte `main` en merge die met een Pull Request terug. Dat heet GitHub flow.
+- Een `dev`-branch betekent twee keer mergen (feature naar `dev`, `dev` naar `main`), zonder echte winst voor een project waar ik alleen aan werk.
+- Vanaf Milestone 3 deployt `main` automatisch, dus `main` moet altijd werken. Een PR met een groene CI geeft dat.
+
+### Sessie 7: 7 november 2026
+
+**Gepland**
+De API en de pipeline in containers zetten, Docker Compose toevoegen en de CI-workflow maken.
+
+**Gedaan**
+
+| Commit (push) | Wat |
+|---|---|
+| `1fab220`, 16:18 (16:19) | `Dockerfile` en `.dockerignore` voor de API |
+| `ed48945`, 18:10 (18:10) | `Dockerfile.pipeline` en `Dockerfile.pipeline.dockerignore` |
+| `23bdcb0`, 18:12 (18:12) | `compose.yaml` en de Docker-secties in de README |
+| `ec84a6d`, 19:04 (19:04) | `.github/workflows/ci.yml` en een CI-sectie in de README |
+
+- **API-image:** twee fasen. De build-fase met `dotnet/sdk:10.0` doet `restore` en `publish` in `Release`; de runtime-fase met `dotnet/aspnet:10.0` bevat alleen de gepubliceerde app. De app luistert op poort 8080, draait als gewone gebruiker (`USER $APP_UID`) en krijgt het databasepad via `Database__Path=/data/crossselliq.duckdb`.
+- **Pipeline-image:** `python:3.14-slim`, installeert `requirements.txt`, kopieert `pipeline/`, draait als gebruiker `app` en start `run_pipeline.py`.
+- **Compose:** twee services. `pipeline` krijgt de lokale map `./data` als bind mount. `api` start pas als de pipeline geslaagd is (`depends_on` met `service_completed_successfully`), krijgt alleen het databasebestand, alleen-lezen, en is bereikbaar op `127.0.0.1:5168`.
+- **CI:** bij elke push restore, build en test van de .NET-oplossing, en daarna een build van beide Docker-images.
+- De hele Dockerfile regel per regel leren lezen: wat `WORKDIR`, `COPY`, `restore`, `publish`, `--configuration Release`, `--no-restore`, `ENV`, `USER`, `EXPOSE` en `ENTRYPOINT` doen, en waarom er twee fasen zijn.
+
+**Waar liep ik vast**
+- Bij de commit van stap 2 viel het woord "Add" weg uit de boodschap: er staat " Docker image for the data pipeline", met een spatie vooraan. Ik heb het zo gelaten, omdat aanpassen een force-push op een gepushte commit zou vragen.
+- De README-sectie over de pipeline zat niet in die commit. Ze ging mee met de commit van stap 3, samen met de sectie over Compose.
+- Mijn eerste `git status` toonde meer dan stap 2 (ook `compose.yaml` en een extra lege regel in de `Dockerfile`). Ik heb alleen de bestanden van stap 2 klaargezet en de lege regel teruggedraaid met `git restore`.
+
+**Technische keuzes**
+
+*Multi-stage build*
+- De SDK-image is ongeveer 900 MB, de runtime-image met mijn app ongeveer 250 MB. De eindimage bevat geen compiler en geen broncode: kleiner, sneller te downloaden en minder aanvalsoppervlak.
+- Eerst alleen de `.csproj` kopiëren en `restore` draaien, daarna pas de code. Zo hergebruikt Docker de laag met de NuGet-pakketten zolang de pakketten niet veranderen.
+
+*Veiligheid in de images*
+- Beide containers draaien als gewone gebruiker, niet als `root`.
+- De `.dockerignore`-bestanden werken als allowlist: eerst alles uitsluiten (`**`), dan alleen de nodige map toelaten. Daardoor kunnen data, `.venv`, `.env` of `kaggle.json` nooit in een image belanden, ook niet als ze per ongeluk in de projectmap staan.
+- De API krijgt de database alleen-lezen in Compose. Mijn regel "de API leest alleen" wordt zo door Docker afgedwongen.
+- De poort is alleen op mijn eigen laptop bereikbaar (`127.0.0.1`), niet op het netwerk.
+
+*De data blijft buiten de images*
+- De database zit niet in de image maar wordt bij het starten aangekoppeld. De image bevat alleen code.
+- `create_host_path: false` zorgt voor een duidelijke fout als `./data` ontbreekt, in plaats van een lege map.
+
+*CI zonder data*
+- De tests gebruiken de nep-repository, dus GitHub Actions heeft de Kaggle-data niet nodig.
+- `permissions: contents: read` en `persist-credentials: false`: de workflow kan de code alleen lezen.
+- De versies van de acties staan vast (`actions/checkout@v7.0.1`, `actions/setup-dotnet@v6.1.0`), zodat een nieuwe versie de workflow niet ongemerkt verandert.
+
+### Sessie 8: 8 november 2026
+
+**Gepland**
+Milestone 2 naar `main` brengen en het geheel begrijpen.
+
+**Gedaan**
+- 16:27: PR #4 gemerged, met de vier commits van sessie 7.
+- De volledige Milestone 2 van begin tot einde doorgenomen, bestand per bestand.
+- Uitgezocht waarom de frontend en de backend in hetzelfde project zitten: de webpagina staat in `wwwroot` en wordt door de API zelf geserveerd. Dat geeft één container en één URL.
+- In de opdracht gevonden waar "één URL" staat: op pagina 5 van de PDF ("Volledig bereikbaar via 1 URL"), als eis voor het hele project. Bij Milestone 3 staat "Publieke URL werkt".
+
+**Technische keuzes**
+
+*Frontend in de API*
+- Gewone HTML, CSS en JavaScript hebben geen eigen bouwstap nodig. In de API blijven ze op hetzelfde adres als de data, dus geen CORS-instellingen en één deploy.
+- De JavaScript gebruikt relatieve paden (`/api/...`), zodat dezelfde code lokaal en in de cloud werkt.
+
+### Sessie 9: 12 november 2026
+
+**Gepland**
+De Dockerfiles opschonen en Milestone 2 afronden voor de deadline van 13 november.
+
+**Gedaan**
+
+| Tijd | Wat | Commit of PR |
+|---|---|---|
+| 13:32 | Merge van `main` naar `feature/milestone-2` | PR #5 |
+| 13:33 | Merge naar `main` | PR #6 |
+| 13:37 (push 13:38) | Build-fasen in de API-`Dockerfile` benoemd met commentaar, en de pipeline-gebruiker vereenvoudigd | `28d4088` |
+| 13:40 | Merge naar `main` | PR #7 |
+| 13:42 | Merge van `main` naar `feature/milestone-2` | PR #8 |
+| 13:44 | Merge naar `main` | PR #9 |
+| 13:44 | Merge van `main` naar `feature/milestone-2` | PR #10 |
+
+- In `Dockerfile.pipeline` maakt `useradd` nu alleen de gebruiker aan, zonder thuismap, `mkdir` en `chown`. `HOME` staat niet meer in de `ENV`. Met Compose wordt `/app/data` toch overdekt door de aangekoppelde lokale map, en dan bepalen de rechten van die map of er geschreven mag worden.
+
+**Waar liep ik vast**
+- Ik heb PR's in twee richtingen gemaakt: van de feature-branch naar `main`, en daarna van `main` terug naar de feature-branch (#5, #8 en #10), om ze gelijk te houden. Dat was niet nodig. Beter is: na het mergen een nieuwe branch maken vanaf een bijgewerkte `main`. Zo doe ik het vanaf Milestone 3.
+
+**Planning tegenover werkelijkheid**
+- Gepland: Milestone 2 klaar voor 13 november.
+- Werkelijk: klaar op 12 november, met het werk verdeeld over vier dagen (4, 7, 8 en 12 november). Het bouwen zelf gebeurde op één dag (7 november).
+
+### Afronding Milestone 2
+
+**Resultaat tegenover de criteria**
+
+| Criterium | Hoe ik het oploste |
+|---|---|
+| `git clone` plus één commando | `docker compose up --build -d` bouwt beide images, draait de pipeline en start daarna de API |
+| README volstaat | Secties "Run the data pipeline in Docker", "Run the local stack with Docker Compose" en "Continuous integration" |
+| Geen secrets in de repository | `.gitignore` en twee `.dockerignore`-bestanden als allowlist. Milestone 2 gebruikt geen secrets. |
+| Elke push start een build | `.github/workflows/ci.yml` op elke push, op elke branch |
+| Logische componenten | Twee containers: pipeline (Python) en API met webpagina (C#) |
+
+**Beperking**
+- De drie Kaggle-bestanden moeten vóór `docker compose up` in `data/raw` staan. Een automatische download met een Kaggle-sleutel uit `.env` stond in mijn eerste plan, maar heb ik niet gebouwd. De README zegt dat duidelijk: "A fresh clone still needs the three Kaggle CSV files placed in `data/raw` before the Compose command".
+
+**Tijd:** *Zelf in te vullen: gepland ... uur, werkelijk ... uur.*
+
+**Reflectie Milestone 2**
+*Zelf in te vullen: wat ging goed, wat niet, wat leerde ik, wat zou ik anders doen.*
+
+## Milestone 3: cloud deployment en CI/CD
+
+**Criteria uit de opdracht:** de publieke URL werkt, een push naar `main` deployt automatisch, en ik kan de deploymentarchitectuur en de kostenbeheersing (free tier, credits, budget alerts) uitleggen.
+
+**Live URL:** https://crossselliq.salmonpond-b87be68e.germanywestcentral.azurecontainerapps.io/
+
+De volledige technische uitleg staat in `docs/deployment.md`. Hieronder staat hoe ik het gebouwd heb.
+
+### Sessie 10: 19 november 2026
+
+**Gepland**
+De app in Azure zetten met een publieke URL, en een push naar `main` automatisch laten deployen.
+
+**Gedaan, in volgorde**
+
+*Voorbereiding*
+- `main` gecontroleerd: op GitHub stond alles van Milestone 2, maar mijn lokale `main` liep 27 commits achter. Bijgewerkt met `git pull` en de branch `feature/milestone-3` aangemaakt vanaf `main`.
+- De Azure CLI geïnstalleerd en ingelogd met `az login`.
+- Overgeschakeld naar mijn eigen abonnement met `az account set --subscription "Azure for Students"`.
+- De diensten `Microsoft.App`, `Microsoft.OperationalInsights` en `Microsoft.Storage` geregistreerd, later ook `Microsoft.ManagedIdentity`.
+- De resource group `rg-crossselliq` aangemaakt in Germany West Central.
+
+*Een kleine database voor de cloud*
+- 13:03 (push 13:03): `pipeline/export_gold.py`, commit `b74c102`. Het script kopieert alleen het `gold`-schema naar `data/crossselliq_gold.duckdb`, controleert per tabel het aantal rijen en vervangt het oude bestand pas als alles klopt.
+- Het storage account `stcrossselliq1057` (`Standard_LRS`, minimaal TLS 1.2, geen publieke blob-toegang) en de file share `gold-data` (quotum 1 GB) aangemaakt, en het gold-bestand geüpload (174.075.904 bytes).
+
+*Het image naar GitHub Container Registry*
+- 14:03 (push 14:03): de job `publish-image` in `ci.yml`, commit `b666a64`. Hij draait na een geslaagde `build-and-test`, alleen op `main` of bij een handmatige start, logt in met het ingebouwde `GITHUB_TOKEN` en pusht het image met twee tags: de commit-SHA en `latest`.
+- 14:05: PR #11 gemerged. De run op `main` was groen: `build-and-test` in 1m16s, `publish-image` in 43s.
+- Gecontroleerd dat het pakket `crossselliq-api` op GitHub publiek staat.
+
+*De Container App*
+- De Container Apps-omgeving `cae-crossselliq` aangemaakt, met `--environment-mode WorkloadProfiles`, en de share alleen-lezen gekoppeld als `golddata`.
+- 14:43 (push 14:43): `deploy/containerapp.template.yaml`, commit `ffad89f`. Image van GHCR, HTTPS op poort 8080, de share op `/data`, `Database__Path=/data/crossselliq_gold.duckdb`, 0,5 vCPU en 1 GiB, een readiness probe op `/health`, en schalen tussen 0 en 1 replica.
+- De Container App `crossselliq` aangemaakt met `az containerapp create --yaml`. Getest: `/health` gaf `Healthy`, de webpagina en de aanbevelingen werkten, een onbekende klant gaf `404`, ongeldige invoer `400`, `http` werd doorgestuurd naar `https`, en de security headers kwamen mee.
+
+*Automatisch deployen*
+- De managed identity `id-crossselliq-github` aangemaakt, met de rol Contributor op alleen `rg-crossselliq`, en een federated credential `github-main` die alleen mijn repository op `main` vertrouwt.
+- Drie repository secrets gezet in GitHub: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` en `AZURE_SUBSCRIPTION_ID`.
+- 14:59 (push 14:59): de job `deploy` in `ci.yml`, commit `e3c8b66`. Hij logt in met OIDC, zet de app op het image van de commit en controleert daarna `/health` met tot 10 pogingen.
+- 15:04: PR #12 gemerged. Na het oplossen van de OIDC-fout (zie hieronder) werden alle drie de jobs groen, en draaide Azure het image `crossselliq-api:22e7b7f...`, de commit van de merge.
+
+*Documentatie, kosten en beveiliging*
+- 15:37 (push 15:37): `docs/deployment.md` en een uitgebreide README, commit `01c6ed0`.
+- In de Azure Portal het budget `budget-crossselliq` ingesteld: 10 per maand, met e-mailwaarschuwingen bij 50, 80 en 100% van de werkelijke kosten.
+- 15:48 (push 15:48): de Privacy Policy, de Terms and Conditions, links in de footer, de HSTS-header en vijf nieuwe tests, commit `4fe007f`. Alle 29 tests slaagden.
+- 15:50: PR #13 gemerged.
+- Op GitHub de ruleset `protect-main` gemaakt: niet verwijderen, alleen via een Pull Request, `build-and-test` moet groen zijn, en geen force push.
+- 16:40 (push 16:40): mijn contactadres en de bewaartermijn van de logs (30 dagen) op de juridische pagina's, commit `fcaba23`.
+- 16:43: PR #14 gemerged.
+
+*De database-update getest*
+- Het gold-bestand opnieuw geëxporteerd, geüpload en de revision herstart. Daarna gaf `/health` `Healthy` en werkten de aanbevelingen.
+- 17:13 (push 17:13): de documentatie bijgewerkt met wat te doen als een upload afbreekt, commit `b8b680c`.
+- 17:15: PR #15 gemerged.
+
+**Waar liep ik vast**
+
+| Probleem | Oorzaak | Oplossing |
+|---|---|---|
+| `AuthorizationFailed` bij het registreren van de diensten | Het abonnement "Thomas More - Unit 3 Kempen" was geselecteerd, en daarop heb ik geen rechten | Met `az account list --all` mijn eigen abonnement gevonden en overgeschakeld naar "Azure for Students" |
+| `RequestDisallowedByAzure` bij het aanmaken van de opslag | Azure for Students laat maar vijf regio's toe, en West Europe hoort er niet bij | Met `az policy assignment list` de toegelaten regio's gevonden, Germany West Central gekozen en de lege resource group opnieuw aangemaakt |
+| `ExpressEnvironmentResourceNotSupported` bij het koppelen van de opslag | De nieuwe CLI maakt standaard een Express-omgeving, en die ondersteunt geen opslag. De modus kan achteraf niet veranderen | De omgeving en twee achtergebleven Log Analytics-workspaces verwijderd, en de omgeving opnieuw aangemaakt met `--environment-mode WorkloadProfiles` |
+| `$key` en later `$revision` werden niet herkend | De commando's waren voor PowerShell, maar ik zat in cmd | PowerShell gebruikt, of in cmd een `for /f`-constructie |
+| Ik plakte terminaluitvoer terug in de terminal | Commando's en uitvoer door elkaar gekopieerd | Alleen de commando's plakken |
+| `AADSTS700213` in de job `deploy` | GitHub zet tegenwoordig vaste ID's in het OIDC-subject (`repo:r1057802@186014311/crosssell-iq@1400585094:ref:refs/heads/main`), en de federated credential verwachtte het oude formaat | De credential bijgewerkt met het exacte subject uit de log, daarna "Re-run failed jobs" |
+| Ik kwam in de instellingen van de repository terecht in plaats van bij die van het pakket, met "Change to private" open | Twee verschillende instellingenpagina's | Niets aangeklikt; het pakket stond al publiek |
+| Het budget was niet zichtbaar | Het bereik stond op het factureringsaccount, en een filter verborg Azure for Students | Het bereik gewijzigd naar Azure for Students |
+| De ruleset gaf "This ruleset does not target any resources" | Er was geen target branch ingesteld | De default branch (`main`) toegevoegd |
+| De upload brak af op 9,9% en de live app gaf even fouten | Netwerk-time-out, waardoor er een half bestand op de share stond | Opnieuw volledig geüpload tot 100%, de revision herstart en `/health` gecontroleerd |
+| `--overwrite true` bestond niet | Die optie heeft `az storage file upload` niet | De upload zonder die optie opnieuw uitgevoerd; ze vervangt het bestand toch |
+| Het eerste gold-bestand was 787 MB | De primary key-indexen namen alleen al 560 MB in | De tabellen kopiëren zonder indexen en gesorteerd op sleutel: 169 MB |
+
+**Technische keuzes**
+
+*De pipeline draait lokaal, alleen gold gaat naar de cloud*
+- De pipeline heeft het transactiebestand van 3,5 GB nodig en bouwt een database van 3,1 GB. De API leest alleen een paar kleine gold-tabellen. De pipeline in de cloud draaien zou meer kosten, langer duren en de ruwe Kaggle-data in Azure zetten.
+- De export is een apart script en geen nieuwe laag: mijn incrementele pipeline bleef ongewijzigd. Het bestand wordt bij elke run volledig opnieuw gebouwd; het is klein, en zo kan het nooit oude rijen bevatten. Het script is wel idempotent.
+
+*Kleiner en sneller zonder indexen*
+
+| Variant | Grootte | Tijd per aanvraag |
+|---|---|---|
+| Met primary keys | 787 MB | 11,5 ms |
+| Zonder keys, ongesorteerd | 228 MB | 17,1 ms |
+| Zonder keys, gesorteerd op sleutel | 169 MB | 4,5 ms |
+
+- DuckDB bewaart per blok rijen de kleinste en grootste waarde. Staan de klanten op volgorde, dan slaat het blokken over bij het opzoeken.
+- De indexen weglaten is veilig, omdat dit bestand alleen gelezen wordt. In de grote database blijven de primary keys staan.
+
+*Azure Container Apps*
+- Het Consumption-profiel: ik betaal alleen voor de tijd dat de app draait.
+- `minReplicas: 0`: zonder bezoekers gaat de app uit en kost ze niets. Het nadeel is een cold start van een paar seconden. Voor de examendemo zet ik het minimum tijdelijk op 1.
+- `maxReplicas: 1`: begrenst de kosten, ook bij veel verkeer.
+- De readiness probe op `/health` stuurt pas verkeer naar een nieuwe versie als die de database kan lezen.
+- Azure Files, alleen-lezen gekoppeld: de database zit niet in het image, en de API kan ze niet wijzigen. DuckDB lezen vanaf een netwerkschijf bleek geen probleem.
+
+*Configuratie in code*
+- `deploy/containerapp.template.yaml` beschrijft de app (infrastructure as code). Het abonnements-ID staat er niet in: een plaatshouder wordt pas bij het aanmaken ingevuld, in een tijdelijk bestand buiten de repository.
+
+*GHCR in plaats van Azure Container Registry*
+- GHCR is gratis en werkt meteen met GitHub Actions; ACR kost ongeveer $5 per maand van mijn krediet.
+- Het pakket staat publiek, zodat Azure het zonder wachtwoord kan ophalen. Het image bevat alleen de app-code, die al publiek op GitHub staat, en geen data of secrets.
+
+*CI/CD in drie jobs*
+
+| Keuze | Waarom |
+|---|---|
+| Testen vóór publiceren vóór deployen (`needs`) | Een kapotte versie komt nooit live |
+| Alleen `main` deployt | Feature-branches kunnen experimenteren zonder de live app te raken |
+| De commit-SHA als tag | Ik weet altijd welke code live staat, en kan met één commando terug naar een vorige versie |
+| OIDC in plaats van een wachtwoord | Er staat geen geheim in GitHub dat kan uitlekken of verlopen |
+| Rechten alleen op `rg-crossselliq` | Ook als er iets misgaat, kan de workflow niets buiten mijn project raken |
+| Health check na de deploy | Ik weet dat de app echt werkt, niet alleen dat het commando slaagde |
+| `concurrency: production` | Twee snelle merges deployen na elkaar, niet tegelijk |
+| Standaard alleen leesrechten | Alleen `publish-image` mag packages schrijven, alleen `deploy` mag een OIDC-bewijs vragen |
+
+*Een managed identity in plaats van een app registration*
+- Een app registration wordt aangemaakt in de directory van Thomas More, en studenten mogen daar waarschijnlijk geen apps registreren. Een managed identity staat in mijn eigen resource group.
+
+*Kostenbeheersing*
+- Het gratis tegoed van Container Apps (180.000 vCPU-seconden, 360.000 GiB-seconden en 2 miljoen requests per maand) dekt met 0,5 vCPU en 1 GiB ongeveer 100 actieve uren per maand.
+- Het budget waarschuwt per e-mail, maar stopt niets. De harde grens is mijn studentenkrediet.
+- Het share-quotum van 1 GB en de bewaartermijn van 30 dagen voor de logs beperken de opslag.
+
+*HSTS rechtstreeks in de middleware*
+- `app.UseHsts()` stuurt de header alleen mee als de app zelf een HTTPS-verzoek ziet. Azure handelt TLS af en stuurt het verzoek als HTTP door naar de container, dus de app zet de header zelf, alleen buiten Development.
+
+*Juridische pagina's*
+- Ze beschrijven wat de app echt doet: geen cookies, geen accounts, geen tracking, ingevoerde ID's worden niet bewaard. Bovenaan staat dat de tekst niet door een jurist is nagekeken en geen naleving van de GDPR claimt.
+
+*`main` beschermen*
+- De ruleset dwingt af dat alles via een Pull Request met een groene `build-and-test` gaat. Vanaf nu deployt elke merge naar `main`, dus `main` moet altijd werken.
+
+### Sessie 11: 20 november 2026, voormiddag
+
+**Gepland**
+De juridische pagina's afwerken.
+
+**Gedaan**
+- Zes keuzes gemaakt voor de open velden, en die in de pagina's gezet:
+  - Privacy Policy: gerechtvaardigd belang als rechtsgrond (art. 6.1.f GDPR), de vijf privacyrechten met wat ze in de praktijk betekenen, klachten bij de Belgische Gegevensbeschermingsautoriteit, en dat de data in de EU verwerkt wordt (Germany West Central), met een link naar het privacybeleid van Microsoft.
+  - Terms and Conditions: een aansprakelijkheidstekst (gratis demo, eigen risico, "to the extent permitted by law") en Belgisch recht.
+- De README aangepast. Nergens staat nog "To be completed".
+- 12:14 (push 12:14): commit `44732bf`. Beide externe links gecontroleerd, en de 29 tests slaagden.
+- 12:16: PR #16 gemerged. De nieuwe teksten stonden daarna live.
+
+**Technische keuzes**
+- Ik claim alleen wat ik kan waarmaken: elke zin over Microsoft verwijst naar hun eigen privacybeleid, en ik beweer niets over hun interne verwerking.
+- Een rechtbank noem ik niet: daarvoor is mijn woonplaats nodig, en voor een demo is Belgisch recht genoeg.
+
+### Afronding Milestone 3
+
+**Resultaat tegenover de criteria**
+
+| Criterium | Hoe ik het oploste |
+|---|---|
+| Publieke URL werkt | Azure Container Apps, met HTTPS en `/health` |
+| Push naar `main` deployt automatisch | Drie jobs in GitHub Actions: `build-and-test`, `publish-image`, `deploy` |
+| Deploymentarchitectuur uitleggen | `docs/deployment.md`, met schema, onderdelen, CI/CD, OIDC en rollback. *Nog te oefenen.* |
+| Kostenbeheersing uitleggen | Schalen naar 0, gratis tegoed, budget met waarschuwingen, gedocumenteerd in `docs/deployment.md`. *Nog te oefenen.* |
+
+**Planning tegenover werkelijkheid**
+- Gepland: klaar voor de deadline van 4 december.
+- Werkelijk: het bouwen gebeurde op 19 november, en de juridische pagina's waren af op 20 november. Dat is 14 dagen voor de deadline.
+
+**Bewijs voor dit logboek**
+- *Zelf toe te voegen:* screenshots van de groene run met drie jobs in Actions, het budget in Azure, de live site en de juridische pagina's.
+
+**Tijd:** *Zelf in te vullen: gepland ... uur, werkelijk ... uur.*
+
+**Reflectie Milestone 3**
+*Zelf in te vullen: wat ging goed, wat niet, wat leerde ik, wat zou ik anders doen.*
+
+## Milestone 4: personalisatie en AI-agent
+
+**Criteria uit de opdracht:** de aanbevelingen zijn aantoonbaar gepersonaliseerd, de agent verfijnt aanbevelingen op basis van gebruikersinput, ik kan baseline en gepersonaliseerd naast elkaar tonen, en het portfolio is grotendeels up-to-date.
+
+### Sessie 12: 20 november 2026, avond
+
+**Gepland**
+De baseline concreter maken: per aanbevolen categorie ook producten tonen, met zo weinig mogelijk wijzigingen.
+
+**Gedaan**
+- De productniveaus in `silver.articles` verkend: 105.542 artikelen (`article_id`, één kleur), 47.224 producten (`product_code`), 131 producttypes en 19 productgroepen. De transacties lopen van 20 september 2018 tot 22 september 2020.
+- Een nieuwe gold-tabel `gold.category_top_products` toegevoegd in `silver_to_gold.py` en `03_gold.ipynb`: per categorie de 5 producten met de meeste unieke kopers in de laatste 28 dagen van de data. Resultaat: 70 rijen verdeeld over 16 categorieën.
+- Twee extra kwaliteitschecks in `check_quality.py` en in het notebook: elk product hoort bij een aanbeveelbare categorie, en scores en ranks zijn geldig. Alle 12 gold-checks slaagden, en een tweede run gaf "Gold is already up to date".
+- De nieuwe tabel toegevoegd aan de controle van `export_gold.py`. Het gold-bestand werd 170,9 MB.
+- In de API een methode `GetTopProductsAsync` in de repository, en in de service een tweede stap: elke aanbevolen categorie krijgt een lijst `products`.
+- Op de webpagina onder elke categorie een uitklapbare lijst "5 top products".
+- Twee nieuwe tests: producten horen bij hun categorie en zijn gesorteerd op rank, en een categorie zonder recente aankopen krijgt een lege lijst. Alle 31 tests slaagden.
+- De README aangevuld met de nieuwe vorm van het antwoord en de sectie "Top products per category", en de projectregels in `CLAUDE.md` en `AGENTS.md` bijgewerkt.
+- De API lokaal op de echte database getest, en de pagina in de browser.
+
+| Tijd | Wat | Commit of PR |
+|---|---|---|
+| 23:48 (push 23:51) | Top products per aanbevolen categorie, op `feature/top-products` | `71fdc2d` |
+| 23:55 | Merge naar `main` | PR #17 |
+
+- Het nieuwe gold-bestand moest vóór de merge naar Azure, omdat de nieuwe API de tabel zoekt. Op 21 november toonde de live site de producten per categorie.
+
+**Waar liep ik vast**
+- 96 productcodes komen in meer dan één categorie voor. Daarom is de sleutel `(category, product_code)` en niet alleen `product_code`.
+- 2.176 productcodes hebben licht verschillende namen, zoals "Strap top" en "Strap top (1)". Ik neem de eerste naam alfabetisch, zodat het resultaat telkens hetzelfde is.
+- De categorieën `Furniture` en `Interior textile` hebben geen aankopen in de laatste 28 dagen. Hun productlijst is leeg, en de pagina toont dan een zin in plaats van een lijst.
+
+**Technische keuzes**
+
+*Twee stappen: eerst de categorie, dan de producten*
+- Het projectdoel blijft cross-sell naar een nieuwe categorie. De producten maken de aanbeveling concreter.
+- Is de categorie nieuw voor de klant, dan kocht de klant er nog geen enkel product in. Ik heb dus geen tabel per klant en product nodig, en de cloud-database blijft klein.
+
+*Een product is een `product_code`*
+- Met `article_id` zou ik dezelfde trui in vijf kleuren aanbevelen.
+
+*Alleen de laatste 28 dagen*
+- Mode is seizoensgebonden. Een product dat in 2018 populair was, wordt misschien niet meer verkocht.
+
+*De productscore is relatief binnen de categorie*
+- Het aantal kopers gedeeld door het aantal kopers van het populairste product in die categorie. Net als de categoriescore is het populariteit, geen kans op aankoop.
+
+### Sessie 13: 21 november 2026
+
+**Gepland**
+Milestone 4 plannen en het logboek bijwerken.
+
+**Gedaan**
+- Vastgelegd in `CLAUDE.md` en `AGENTS.md` dat de aanbeveling twee niveaus heeft (categorie en product binnen die categorie), dat in Milestone 4 beide gepersonaliseerd worden, en dat elk niveau vergeleken wordt met zijn populariteitsbaseline. De methode voor de productpersonalisatie kies ik na verkenning.
+- Uitgezocht hoe ik het model kan testen zonder aparte testdata: met een chronologische split op referentiedata. Features alleen van vóór de referentiedatum, het target uit de 30 dagen erna, het model leren op een vroegere referentiedatum en testen op de laatste 30 dagen van de data, met precision@k en recall@k tegenover de baseline.
+- Bekeken hoe de AI-agent nuttig wordt in plaats van een losse chatbot: een klein aantal functies op mijn eigen API (`GetCustomerRecommendations`, `FilterRecommendations`, `ExplainRecommendation`), die alleen echte data teruggeven.
+- Een objectieve inschatting gemaakt van de risico's van productpersonalisatie.
+- Dit logboek per milestone bijgewerkt.
+
+**Technische keuzes**
+
+*De kern eerst*
+- Het categoriemodel en de agent zijn de criteria van Milestone 4. De productpersonalisatie is een uitbreiding die ik eerlijk evalueer, ook als ze de baseline niet verslaat.
+
+*Risico's die ik vooraf noteer*
+- Een eerste aankoop in een nieuwe categorie binnen 30 dagen komt weinig voor, dus de data is sterk onevenwichtig.
+- Het exacte product raden is nog moeilijker, en populariteit is een sterke baseline.
+- `product_group_name` heeft maar 18 aanbeveelbare groepen, en een paar ervan heeft bijna iedereen al.
+- De "top producten van de laatste 28 dagen" moeten per referentiedatum berekend worden, anders lekt er informatie uit de toekomst.
+
+**Volgende stap**
+- `git switch main`, `git pull` en `git switch -c feature/milestone-4`.
+- In een notebook verkennen hoeveel klanten in een periode van 30 dagen echt een nieuwe categorie kopen.
+
+**Tijd:** *Zelf in te vullen: gepland ... uur, werkelijk ... uur.*
+
 ## Leerpaden en certificaten
 
-- AZ-900 (Microsoft Azure Fundamentals) leerroute: gepland als voorbereiding op Milestone 3.
+Op 15/11/2026, als voorbereiding op Milestone 3, heb ik op Microsoft Learn de modules van de leerroute AZ-900 (Microsoft Azure Fundamentals) en een reeks begeleide Azure-projecten voltooid. Alle modules hebben de status "Geslaagd voor module-evaluatie". Het AZ-900-examen zelf heb ik niet afgelegd.
+
+| Leerpad | Onderdelen | Voltooid |
+|---|---|---|
+| AZ-900, cloudconcepten | Cloud-computing beschrijven; De voordelen van het gebruik van cloudservices beschrijven; Cloudservicetypen beschrijven | 15/11/2026 |
+| AZ-900, architectuur en services | De belangrijkste architectuuronderdelen van Azure beschrijven; Azure Compute-services beschrijven; Azure-netwerkservices beschrijven; Azure Storage-services beschrijven; Azure-identiteit, -toegang en -beveiliging beschrijven | 15/11/2026 |
+| AZ-900, beheer en governance | Kostenbeheer in Azure beschrijven; Functies en hulpprogramma's in Azure beschrijven voor governance en naleving; Functies en hulpprogramma's beschrijven voor het beheren en implementeren van Azure-resources; Bewakingshulpprogramma's in Azure beschrijven | 15/11/2026 |
+| Begeleide Azure-projecten | Een statische website implementeren met Azure Blob Storage; Azure-resources beheren met Cloud Shell en de Azure CLI; Azure bewaken met waarschuwingen voor servicestatus en activiteitenlogboek; Kostenbeveiligingsrails instellen in Azure; Bestanden veilig delen; Nieuwe werknemer-toegang configureren (Entra ID en RBAC); Een eenvoudig website-eindpunt bouwen met Azure Functions; Resources organiseren en beveiligen met tags en vergrendelingen | 15/11/2026 |
+| Overig | Aan de slag met Microsoft Copilot | 15/11/2026 |
+
+**Bewijs**
+
+![Badges van de begeleide Azure-projecten](images/ms-learn-badges-1.png)
+
+![Badges van de begeleide projecten, Microsoft Copilot en de AZ-900-modules over architectuur, services en bewaking](images/ms-learn-badges-2.png)
+
+![Badges van de AZ-900-modules over cloudconcepten en beheer](images/ms-learn-badges-3.png)
+
+Wat ik onderweg leerde, per milestone (de details staan in de sessies):
+
+| Milestone | Onderwerpen |
+|---|---|
+| 1 | Medallion-architectuur, incrementeel en idempotent laden, `MERGE` (SCD1), DuckDB, ASP.NET Core met lagen, health checks, tests met een nep-repository, XSS en Content Security Policy |
+| 2 | Docker en multi-stage builds, `.dockerignore` als allowlist, containers zonder `root`, Docker Compose met `depends_on` en bind mounts, GitHub Actions, GitHub flow |
+| 3 | Azure Container Apps, Azure Files, regio- en abonnementsbeperkingen, managed identities en OIDC, GHCR, CI/CD in drie jobs, kostenbeheer met budgetten, HSTS achter een proxy, rulesets op GitHub |
+| 4 | Aanbevelingen op twee niveaus, productniveaus in de H&M-data, chronologische splits voor evaluatie, tool use voor een AI-agent |
