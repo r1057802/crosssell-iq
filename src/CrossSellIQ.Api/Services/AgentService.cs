@@ -11,7 +11,7 @@ public sealed class AgentOptions
     public const string SectionName = "Agent";
 
     /// <summary>Gemini model used by the agent. It must support function calling.</summary>
-    public string Model { get; set; } = "gemini-2.5-flash";
+    public string Model { get; set; } = "gemini-3.5-flash-lite";
 
     /// <summary>Maximum number of model calls per question, to stay within the free-tier limits.</summary>
     public int MaxRounds { get; set; } = 6;
