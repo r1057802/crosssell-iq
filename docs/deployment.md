@@ -19,7 +19,7 @@ data/crossselliq.duckdb (3.1 GB)        1. build-and-test
       |                                 2. publish-image ----------> GitHub Container Registry
 pipeline/export_gold.py                 3. deploy                      ghcr.io/r1057802/crossselliq-api:<commit SHA>
       |                                     |                                 |
-data/crossselliq_gold.duckdb (~170 MB)      | OIDC login, no password         | image pull (public package)
+data/crossselliq_gold.duckdb (~190 MB)      | OIDC login, no password         | image pull (public package)
       |                                     v                                 v
       |  az storage file upload        Managed identity  -- Contributor --> Container App "crossselliq"
       |                                id-crossselliq-github  on rg only    (API + web page, port 8080)
@@ -49,8 +49,9 @@ The pipeline needs the 3.5 GB Kaggle transactions file and builds a 3.1 GB datab
 
 ### The gold-only database
 
-`pipeline/export_gold.py` copies the `gold` schema into `data/crossselliq_gold.duckdb`:
+`pipeline/export_gold.py` copies the Gold tables the API reads into `data/crossselliq_gold.duckdb`:
 
+- It copies only the tables in `API_TABLES`: `customers`, `customer_categories`, `category_popularity`, `example_customers`, `category_top_products`, and `top_products`. Other Gold tables stay local.
 - It opens the full database read-only and does not change it.
 - It checks that every table has the same number of rows as the source, and stops with an error otherwise.
 - It writes to a temporary file and only replaces the old file when every check passed.
@@ -119,6 +120,8 @@ The restart makes sure the running container opens the new file. The API opens a
 
 The upload replaces the file on the share in place. If it stops before 100% (for example with a network timeout), the share holds an incomplete file and the live app can fail. Run the upload again until it reaches 100%, then restart the revision. Check the result with `/health`.
 
+Upload the new database **before** merging code that reads new tables. The current app ignores extra tables, but new code can fail when a table it reads is missing.
+
 ## Costs and cost control
 
 The project runs on an **Azure for Students** subscription: a student credit without a credit card. When the credit runs out, the resources stop; nothing is charged.
@@ -126,7 +129,7 @@ The project runs on an **Azure for Students** subscription: a student credit wit
 | Resource | What drives the cost | Cost control |
 |---|---|---|
 | Container App | vCPU-seconds and GiB-seconds while a replica runs, plus requests | `minReplicas: 0`: no replica runs while nobody uses the app. Small size: 0.5 vCPU and 1 GiB. `maxReplicas: 1` caps the cost under load |
-| Azure Files | stored data and transactions | One file of about 170 MB, share quota limited to 1 GB |
+| Azure Files | stored data and transactions | One file of about 190 MB, share quota limited to 1 GB |
 | Log Analytics | ingested log data | One small app with little traffic produces little log data |
 | GitHub Container Registry | none | Free for public packages |
 | GitHub Actions | none | Free for public repositories |

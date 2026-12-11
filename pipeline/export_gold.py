@@ -16,8 +16,15 @@ SOURCE_PATH = PROJECT_ROOT / "data" / "crossselliq.duckdb"
 TARGET_PATH = PROJECT_ROOT / "data" / "crossselliq_gold.duckdb"
 TEMP_PATH = TARGET_PATH.with_name(TARGET_PATH.name + ".tmp")
 
-# Tables the API reads. The export fails if one of them is missing.
-API_TABLES = ("customers", "customer_categories", "category_popularity", "example_customers", "category_top_products")
+# Tables the API reads. Only these are exported; the export fails if one of them is missing.
+API_TABLES = (
+    "customers",
+    "customer_categories",
+    "category_popularity",
+    "example_customers",
+    "category_top_products",
+    "top_products",
+)
 
 
 def remove_database_file(path):
@@ -80,7 +87,7 @@ def main():
 
         print(f"Source: {SOURCE_PATH}")
         con.execute("CREATE SCHEMA gold")
-        for table in source_tables:
+        for table in API_TABLES:
             # The exported file is read-only, so primary key indexes are left out: they tripled
             # the file size. Rows are sorted by the primary key instead, which lets DuckDB skip
             # most of the data when the API looks up one customer.
@@ -92,9 +99,9 @@ def main():
 
         print("Checks")
         failures = []
-        if set(gold_tables(con, target_catalog)) != set(source_tables):
+        if set(gold_tables(con, target_catalog)) != set(API_TABLES):
             failures.append("the exported file has a different set of gold tables")
-        for table in source_tables:
+        for table in API_TABLES:
             source_rows = row_count(con, "source", table)
             target_rows = row_count(con, target_catalog, table)
             passed = source_rows == target_rows
