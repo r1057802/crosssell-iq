@@ -21,6 +21,7 @@ const resultCustomer = document.getElementById("result-customer");
 const resultPurchased = document.getElementById("result-purchased");
 const resultMessage = document.getElementById("result-message");
 const resultRows = document.getElementById("result-rows");
+const productRows = document.getElementById("product-rows");
 
 function show(element, visible) {
     element.hidden = !visible;
@@ -36,13 +37,13 @@ function shortId(customerId) {
     return `${customerId.slice(0, 12)}...${customerId.slice(-6)}`;
 }
 
-// Customers who only bought Unknown articles also have 0 recommendable categories,
+// Customers who only bought Unknown articles also have 0 recommendable product types,
 // so the label must not claim they never bought anything.
 function categoryCountLabel(count) {
     if (count === 0) {
         return "No recommendable purchases yet";
     }
-    return count === 1 ? "1 category bought" : `${count} categories bought`;
+    return count === 1 ? "1 product type bought" : `${count} product types bought`;
 }
 
 async function readProblem(response) {
@@ -65,12 +66,12 @@ function showError(title, detail) {
     show(resultsContent, false);
 }
 
-// Step 2 of a recommendation: the most bought products inside the category, in a collapsible list.
+// The most bought products inside a recommended product type, in a collapsible list.
 function renderProducts(products) {
     if (products.length === 0) {
         const empty = document.createElement("p");
         empty.className = "products-empty";
-        empty.textContent = "No purchases in this category in the last 28 days.";
+        empty.textContent = "No purchases of this product type in the last 7 days.";
         return empty;
     }
 
@@ -95,13 +96,31 @@ function renderProducts(products) {
     return details;
 }
 
+function scoreCell(score) {
+    const cell = document.createElement("td");
+    const wrapper = document.createElement("div");
+    wrapper.className = "score";
+    const value = document.createElement("span");
+    value.textContent = score.toFixed(4);
+    const bar = document.createElement("div");
+    bar.className = "score-bar";
+    bar.setAttribute("aria-hidden", "true");
+    const fill = document.createElement("div");
+    fill.className = "score-fill";
+    fill.style.width = `${Math.max(0, Math.min(1, score)) * 100}%`;
+    bar.append(fill);
+    wrapper.append(value, bar);
+    cell.append(wrapper);
+    return cell;
+}
+
 function renderRecommendations(data) {
     resultCustomer.textContent = data.customerId;
 
     resultPurchased.replaceChildren();
     if (data.purchasedCategories.length === 0) {
         const item = document.createElement("li");
-        item.textContent = "No recommendable category yet";
+        item.textContent = "No recommendable product type yet";
         resultPurchased.append(item);
     } else {
         for (const category of data.purchasedCategories) {
@@ -126,29 +145,33 @@ function renderRecommendations(data) {
         categoryName.textContent = recommendation.category;
         category.append(categoryName, renderProducts(recommendation.products));
 
-        const score = document.createElement("td");
-        const scoreWrapper = document.createElement("div");
-        scoreWrapper.className = "score";
-        const value = document.createElement("span");
-        value.textContent = recommendation.score.toFixed(4);
-        const bar = document.createElement("div");
-        bar.className = "score-bar";
-        bar.setAttribute("aria-hidden", "true");
-        const fill = document.createElement("div");
-        fill.className = "score-fill";
-        fill.style.width = `${Math.max(0, Math.min(1, recommendation.score)) * 100}%`;
-        bar.append(fill);
-        scoreWrapper.append(value, bar);
-        score.append(scoreWrapper);
-
         const reason = document.createElement("td");
         reason.textContent = recommendation.reason;
 
-        row.append(rank, category, score, reason);
+        row.append(rank, category, scoreCell(recommendation.score), reason);
         resultRows.append(row);
     });
 
+    productRows.replaceChildren();
+    for (const product of data.products) {
+        const row = document.createElement("tr");
+        const rank = document.createElement("td");
+        rank.textContent = String(product.rank);
+        const name = document.createElement("td");
+        const productName = document.createElement("span");
+        productName.textContent = product.name;
+        const meta = document.createElement("span");
+        meta.className = "product-meta";
+        meta.textContent = `${product.type}, product ${product.productCode}`;
+        name.append(productName, meta);
+        const reason = document.createElement("td");
+        reason.textContent = product.reason;
+        row.append(rank, name, scoreCell(product.score), reason);
+        productRows.append(row);
+    }
+
     show(document.getElementById("result-table"), data.recommendations.length > 0);
+    show(document.getElementById("product-table"), data.products.length > 0);
     show(resultsError, false);
     show(resultsContent, true);
 }

@@ -78,6 +78,26 @@ public sealed class DuckDbRecommendationRepository(DuckDbConnectionFactory conne
         return products;
     }
 
+    public async Task<IReadOnlyList<OverallTopProduct>> GetOverallTopProductsAsync(CancellationToken cancellationToken = default)
+    {
+        await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT product_code, product_name, category, product_score, product_rank
+            FROM gold.top_products
+            ORDER BY product_rank
+            """;
+
+        var products = new List<OverallTopProduct>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            products.Add(new OverallTopProduct(
+                reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetDouble(3), reader.GetInt64(4)));
+        }
+        return products;
+    }
+
     public async Task<IReadOnlyList<ExampleCustomer>> GetExampleCustomersAsync(CancellationToken cancellationToken = default)
     {
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken);

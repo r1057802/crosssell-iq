@@ -15,19 +15,30 @@ public class RecommendationServiceTests
         Assert.NotNull(result.Response);
         Assert.NotEmpty(result.Response.Recommendations);
         Assert.All(result.Response.Recommendations, r => Assert.Equal(RecommendationService.BaselineReason, r.Reason));
+        Assert.NotEmpty(result.Response.Products);
         Assert.Null(result.Response.Message);
     }
 
     [Fact]
-    public async Task AlreadyPurchasedCategories_AreNeverRecommended()
+    public async Task PurchasedProductTypes_CanBeRecommendedAgain()
     {
         var result = await _service.GetRecommendationsAsync(
             FakeRecommendationRepository.CustomerWithHistory, RecommendationService.MaxLimit);
 
         var recommended = result.Response!.Recommendations.Select(r => r.Category).ToList();
-        Assert.DoesNotContain("Garment Upper body", recommended);
-        Assert.DoesNotContain("Accessories", recommended);
-        Assert.Equal(FakeRecommendationRepository.Categories.Count - 2, recommended.Count);
+        Assert.Contains("Sweater", recommended);
+        Assert.Contains("Bag", recommended);
+        Assert.Equal(FakeRecommendationRepository.Categories.Count, recommended.Count);
+    }
+
+    [Fact]
+    public async Task BaselineProducts_AreTheOverallTopProductsSortedByRank()
+    {
+        var result = await _service.GetRecommendationsAsync(FakeRecommendationRepository.CustomerWithHistory);
+
+        Assert.Equal(["0372860", "0706016", "0901330"], result.Response!.Products.Select(p => p.ProductCode));
+        Assert.Equal([1, 2, 3], result.Response.Products.Select(p => p.Rank));
+        Assert.All(result.Response.Products, p => Assert.Equal(RecommendationService.BaselineReason, p.Reason));
     }
 
     [Fact]
@@ -37,7 +48,7 @@ public class RecommendationServiceTests
             FakeRecommendationRepository.CustomerWithoutHistory, RecommendationService.MaxLimit);
 
         Assert.Equal(
-            ["Garment Upper body", "Garment Lower body", "Accessories", "Swimwear", "Shoes", "Bags"],
+            ["Sweater", "Trousers", "Bag", "Bikini top", "Sneakers", "Belt"],
             result.Response!.Recommendations.Select(r => r.Category));
     }
 
@@ -47,11 +58,11 @@ public class RecommendationServiceTests
         var result = await _service.GetRecommendationsAsync(
             FakeRecommendationRepository.CustomerWithHistory, RecommendationService.MaxLimit);
 
-        var shoes = result.Response!.Recommendations.Single(r => r.Category == "Shoes");
-        Assert.Equal(["0901330", "0916256", "0898886"], shoes.Products.Select(p => p.ProductCode));
+        var sneakers = result.Response!.Recommendations.Single(r => r.Category == "Sneakers");
+        Assert.Equal(["0901330", "0916256", "0898886"], sneakers.Products.Select(p => p.ProductCode));
 
-        var lowerBody = result.Response.Recommendations.Single(r => r.Category == "Garment Lower body");
-        Assert.Equal(["0706016"], lowerBody.Products.Select(p => p.ProductCode));
+        var trousers = result.Response.Recommendations.Single(r => r.Category == "Trousers");
+        Assert.Equal(["0706016"], trousers.Products.Select(p => p.ProductCode));
     }
 
     [Fact]
@@ -60,7 +71,7 @@ public class RecommendationServiceTests
         var result = await _service.GetRecommendationsAsync(
             FakeRecommendationRepository.CustomerWithHistory, RecommendationService.MaxLimit);
 
-        Assert.Empty(result.Response!.Recommendations.Single(r => r.Category == "Bags").Products);
+        Assert.Empty(result.Response!.Recommendations.Single(r => r.Category == "Belt").Products);
     }
 
     [Fact]
@@ -119,18 +130,8 @@ public class RecommendationServiceTests
         var result = await _service.GetRecommendationsAsync(FakeRecommendationRepository.CustomerWithoutHistory);
 
         Assert.Equal(RecommendationStatus.Success, result.Status);
-        Assert.Equal("Garment Upper body", result.Response!.Recommendations[0].Category);
+        Assert.Equal("Sweater", result.Response!.Recommendations[0].Category);
         Assert.Empty(result.Response.PurchasedCategories);
         Assert.Equal(RecommendationService.NoRecommendableHistoryMessage, result.Response.Message);
-    }
-
-    [Fact]
-    public async Task CustomerWhoBoughtEverything_GetsEmptyListAndMessage()
-    {
-        var result = await _service.GetRecommendationsAsync(FakeRecommendationRepository.CustomerWithEverything);
-
-        Assert.Equal(RecommendationStatus.Success, result.Status);
-        Assert.Empty(result.Response!.Recommendations);
-        Assert.Equal(RecommendationService.NoNewCategoriesMessage, result.Response.Message);
     }
 }

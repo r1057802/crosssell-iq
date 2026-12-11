@@ -15,8 +15,9 @@ public enum RecommendationStatus
 public sealed record RecommendationResult(RecommendationStatus Status, RecommendationResponse? Response = null);
 
 /// <summary>
-/// Baseline recommender in two steps: the most popular categories the customer has not bought yet,
-/// ranked by normalized popularity, each with its most bought products of the last 28 days.
+/// What a customer is likely to buy in the next 7 days, at two levels: product types and products. Repeat purchases
+/// count, so a type or product the customer bought before can be recommended.
+/// Baseline: the product types and products most customers bought in the last 7 days, the same for everyone.
 /// Scores show popularity and are not purchase probabilities.
 /// </summary>
 public sealed partial class RecommendationService(IRecommendationRepository repository)
@@ -24,10 +25,9 @@ public sealed partial class RecommendationService(IRecommendationRepository repo
     public const int DefaultLimit = 5;
     public const int MaxLimit = 20;
 
-    public const string BaselineReason = "Popular category this customer has not bought before";
+    public const string BaselineReason = "Bought by many customers in the last 7 days";
     public const string NoRecommendableHistoryMessage =
-        "This customer has no purchases in a recommendable category yet, so all popular categories are new.";
-    public const string NoNewCategoriesMessage = "This customer has already bought every recommendable category.";
+        "This customer has no purchases in a recommendable product type yet, so only popularity is used.";
 
     [GeneratedRegex("^[0-9a-f]{64}$")]
     private static partial Regex CustomerIdPattern();
@@ -57,48 +57,47 @@ public sealed partial class RecommendationService(IRecommendationRepository repo
         }
 
         var purchased = await repository.GetPurchasedCategoriesAsync(normalizedId, cancellationToken);
+        var productsByCategory = (await repository.GetTopProductsAsync(cancellationToken))
+            .ToLookup(product => product.Category, StringComparer.Ordinal);
+
+        var baseline = await BaselineAsync(normalizedId, purchased, productsByCategory, limit, cancellationToken);
+        return new RecommendationResult(RecommendationStatus.Success, baseline);
+    }
+
+    private async Task<RecommendationResponse> BaselineAsync(
+        string customerId, IReadOnlyList<string> purchased, ILookup<string, TopProduct> productsByCategory, int limit,
+        CancellationToken cancellationToken)
+    {
+        // The product types most customers bought in the last 7 days, whether or not this customer bought them.
         var popularity = await repository.GetCategoryPopularityAsync(cancellationToken);
-
-        var topProducts = await repository.GetTopProductsAsync(cancellationToken);
-
-        // Step 1: the most popular categories the customer has not bought yet.
-        var purchasedSet = purchased.ToHashSet(StringComparer.Ordinal);
         var categories = popularity
-            .Where(category => !purchasedSet.Contains(category.Category))
             .OrderByDescending(category => category.PopularityScore)
             .ThenBy(category => category.Category, StringComparer.Ordinal)
             .Take(limit)
-            .ToList();
-
-        // Step 2: the most bought products inside each of those categories. The category is new
-        // to the customer, so none of its products can have been bought before.
-        var productsByCategory = topProducts.ToLookup(product => product.Category, StringComparer.Ordinal);
-        var recommendations = categories
             .Select(category => new Recommendation(
                 category.Category,
                 Math.Round(category.PopularityScore, 4),
                 BaselineReason,
-                productsByCategory[category.Category]
-                    .OrderBy(product => product.Rank)
-                    .Select(product => new ProductRecommendation(
-                        product.ProductCode, product.Name, product.Type, Math.Round(product.Score, 4)))
-                    .ToList()))
+                ToProducts(productsByCategory[category.Category])))
             .ToList();
 
-        string? message = null;
-        if (purchased.Count == 0)
-        {
-            message = NoRecommendableHistoryMessage;
-        }
-        else if (recommendations.Count == 0)
-        {
-            message = NoNewCategoriesMessage;
-        }
-
-        return new RecommendationResult(
-            RecommendationStatus.Success,
-            new RecommendationResponse(normalizedId, recommendations, purchased, message));
+        var message = purchased.Count == 0 ? NoRecommendableHistoryMessage : null;
+        return new RecommendationResponse(
+            customerId, categories, await BaselineProductsAsync(cancellationToken), purchased, message);
     }
+
+    private async Task<List<RecommendedProduct>> BaselineProductsAsync(CancellationToken cancellationToken) =>
+        (await repository.GetOverallTopProductsAsync(cancellationToken))
+            .OrderBy(product => product.Rank)
+            .Select(product => new RecommendedProduct(
+                (int)product.Rank, product.ProductCode, product.Name, product.Type, Math.Round(product.Score, 4), BaselineReason))
+            .ToList();
+
+    private static List<ProductRecommendation> ToProducts(IEnumerable<TopProduct> products) =>
+        products
+            .OrderBy(product => product.Rank)
+            .Select(product => new ProductRecommendation(product.ProductCode, product.Name, product.Type, Math.Round(product.Score, 4)))
+            .ToList();
 
     public Task<IReadOnlyList<ExampleCustomer>> GetExampleCustomersAsync(CancellationToken cancellationToken = default)
         => repository.GetExampleCustomersAsync(cancellationToken);
