@@ -5,10 +5,12 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY pipeline/ pipeline/
+COPY ml/ ml/
 RUN useradd --user-group --uid 10001 app
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 USER app
 
-ENTRYPOINT ["python", "pipeline/run_pipeline.py"]
+# First the data pipeline, then the model (training is skipped when it is up to date).
+ENTRYPOINT ["sh", "-c", "python pipeline/run_pipeline.py && python ml/run_ml.py"]

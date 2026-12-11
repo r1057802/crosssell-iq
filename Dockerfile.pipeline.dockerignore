@@ -2,9 +2,15 @@
 !requirements.txt
 !pipeline/
 !pipeline/**
+!ml/
+!ml/**
 
 pipeline/**/__pycache__/
 pipeline/**/*.py[cod]
 pipeline/**/.env
 pipeline/**/.env.*
 pipeline/**/kaggle.json
+ml/**/__pycache__/
+ml/**/*.py[cod]
+ml/**/.env
+ml/**/.env.*

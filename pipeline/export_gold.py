@@ -17,6 +17,8 @@ TARGET_PATH = PROJECT_ROOT / "data" / "crossselliq_gold.duckdb"
 TEMP_PATH = TARGET_PATH.with_name(TARGET_PATH.name + ".tmp")
 
 # Tables the API reads. Only these are exported; the export fails if one of them is missing.
+# Model training tables (gold.category_training_dataset, gold.product_training_dataset,
+# gold.purchase_targets) stay local.
 API_TABLES = (
     "customers",
     "customer_categories",
@@ -24,7 +26,16 @@ API_TABLES = (
     "example_customers",
     "category_top_products",
     "top_products",
+    "model_recommendations",
+    "model_product_recommendations",
+    "model_evaluation",
 )
+
+# Sort order for tables written by ml/ without a primary key.
+SORT_KEYS = {
+    "model_recommendations": ["customer_id", "recommendation_rank"],
+    "model_product_recommendations": ["customer_id", "recommendation_rank"],
+}
 
 
 def remove_database_file(path):
@@ -87,11 +98,12 @@ def main():
 
         print(f"Source: {SOURCE_PATH}")
         con.execute("CREATE SCHEMA gold")
+        
+        # Read the source primary key columns.
+        # Sort the rows while copying them to the new table.
+        # Leave out the PK constraint and index.
         for table in API_TABLES:
-            # The exported file is read-only, so primary key indexes are left out: they tripled
-            # the file size. Rows are sorted by the primary key instead, which lets DuckDB skip
-            # most of the data when the API looks up one customer.
-            key_columns = primary_key_columns(con, "source", table)
+            key_columns = primary_key_columns(con, "source", table) or SORT_KEYS.get(table, [])
             order_by = " ORDER BY " + ", ".join(quote(column) for column in key_columns) if key_columns else ""
             con.execute(
                 f"CREATE TABLE gold.{quote(table)} AS SELECT * FROM source.gold.{quote(table)}{order_by}"
