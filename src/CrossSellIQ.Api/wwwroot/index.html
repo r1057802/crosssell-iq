@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>CrossSellIQ</title>
-    <meta name="description" content="The product types and products an H&amp;M customer is likely to buy in the next 7 days, based on what most customers bought in the last 7 days.">
+    <meta name="description" content="Personalized predictions of the product types and products an H&amp;M customer is likely to buy in the next 7 days, compared with a popularity baseline.">
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="styles.css">
     <script src="app.js" defer></script>
@@ -15,9 +15,9 @@
             <p class="brand">CrossSellIQ</p>
             <h1>What will this H&amp;M customer buy in the next 7 days?</h1>
             <p class="lead">
-                Enter a customer ID to see the product types and the products the customer is likely to buy in
-                the next 7 days, including items the customer bought before. This is the baseline version: it shows
-                what most customers bought in the last 7 days, the same for everyone.
+                Enter a customer ID to see the product types and the products the customer is most likely to buy in
+                the next 7 days, including items the customer bought before. The personalized model ranks them for
+                this customer; the baseline shows what most customers bought in the last 7 days, the same for everyone.
             </p>
         </div>
     </header>
@@ -34,6 +34,13 @@
                     <p id="customer-id-error" class="field-error" hidden></p>
                 </div>
                 <div class="form-row">
+                    <div class="field field-small">
+                        <label for="mode">Method</label>
+                        <select id="mode" name="mode">
+                            <option value="personalized" selected>Personalized model</option>
+                            <option value="baseline">Baseline (popularity)</option>
+                        </select>
+                    </div>
                     <div class="field field-small">
                         <label for="limit">Number of product types</label>
                         <select id="limit" name="limit">
@@ -55,6 +62,53 @@
             <ul id="examples-list" class="examples" hidden></ul>
         </section>
 
+        <section class="panel" aria-labelledby="agent-title">
+            <h2 id="agent-title">Ask the assistant</h2>
+            <p class="hint">
+                Ask about the recommendations of the customer in the field above, for example "only sneakers and bags",
+                "only scores above 0.8", or "why is Sweater recommended?". The assistant only uses data from this
+                application and shows which functions it called. Questions are sent to the Google Gemini API, so do not
+                enter personal data.
+            </p>
+            <form id="agent-form" novalidate>
+                <div class="field">
+                    <label for="agent-message">Question</label>
+                    <textarea id="agent-message" name="message" rows="3" maxlength="1000"
+                              aria-describedby="agent-error"></textarea>
+                    <p id="agent-error" class="field-error" hidden></p>
+                </div>
+                <button id="agent-button" type="submit" class="button">Ask</button>
+            </form>
+            <p id="agent-status" class="status" role="status" hidden></p>
+            <div id="agent-result" hidden>
+                <p id="agent-reply" class="agent-reply"></p>
+                <p class="hint">Functions used: <span id="agent-tools"></span></p>
+            </div>
+        </section>
+
+        <section class="panel" aria-labelledby="evaluation-title">
+            <h2 id="evaluation-title">Model versus baseline</h2>
+            <p id="evaluation-intro" class="hint">
+                Both methods were tested on a week the models never saw: what customers who bought something in
+                the last 7 days of the data really bought. Recall@k is the share of the bought product types or
+                products that appear in the top k. MAP@k also rewards putting them high in the list.
+            </p>
+            <p id="evaluation-status" class="status" role="status">Loading the evaluation...</p>
+            <div class="table-wrapper" id="evaluation-wrapper" hidden>
+                <table id="evaluation-table">
+                    <caption class="visually-hidden">Test results of the personalized model and the popularity baseline</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Measure</th>
+                            <th scope="col">Baseline</th>
+                            <th scope="col">Personalized</th>
+                        </tr>
+                    </thead>
+                    <tbody id="evaluation-rows"></tbody>
+                </table>
+            </div>
+        </section>
+
         <section id="results" class="panel" aria-labelledby="results-title" aria-live="polite" hidden>
             <h2 id="results-title" tabindex="-1">Recommendations</h2>
             <p id="results-status" class="status" role="status" hidden></p>
@@ -69,6 +123,10 @@
                     <div>
                         <dt>Product types bought before</dt>
                         <dd><ul id="result-purchased" class="tags"></ul></dd>
+                    </div>
+                    <div>
+                        <dt>Method</dt>
+                        <dd id="result-mode"></dd>
                     </div>
                 </dl>
                 <p id="result-message" class="notice" hidden></p>
@@ -102,7 +160,12 @@
                         <tbody id="product-rows"></tbody>
                     </table>
                 </div>
-                <p id="score-hint-baseline" class="hint">
+                <p id="score-hint-personalized" class="hint">
+                    Score (personalized): how high the model ranks this product type or product for this customer,
+                    compared with the candidates of all customers (0 to 1). It is a ranking score, not a purchase
+                    probability.
+                </p>
+                <p id="score-hint-baseline" class="hint" hidden>
                     Score (baseline): the number of customers who bought the product type or product in the last 7
                     days, divided by the number of buyers of the most bought one (0 to 1). It shows popularity and is
                     not a purchase probability.

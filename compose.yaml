@@ -19,6 +19,9 @@ services:
         condition: service_completed_successfully
     ports:
       - "127.0.0.1:5168:8080"
+    # Optional: the AI agent needs a Gemini API key, read from a local .env file (never in Git).
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     volumes:
       - type: bind
         source: ./data/crossselliq.duckdb

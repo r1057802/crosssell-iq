@@ -98,6 +98,103 @@ public sealed class DuckDbRecommendationRepository(DuckDbConnectionFactory conne
         return products;
     }
 
+    // The model tables come from ml/score.py and ml/train.py, which run after the pipeline. When they do not
+    // exist yet, the API behaves as if the model has no result, so the baseline keeps working.
+    private static async Task<bool> GoldTableExistsAsync(DuckDBConnection connection, string table, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'gold' AND table_name = $table";
+        command.Parameters.Add(new DuckDBParameter("table", table));
+        return Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken)) > 0;
+    }
+
+    public async Task<IReadOnlyList<ModelRecommendation>> GetModelRecommendationsAsync(string customerId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken);
+        if (!await GoldTableExistsAsync(connection, "model_recommendations", cancellationToken))
+        {
+            return [];
+        }
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT category, recommendation_rank, score, reason
+            FROM gold.model_recommendations
+            WHERE customer_id = $customer_id
+            ORDER BY recommendation_rank
+            """;
+        command.Parameters.Add(new DuckDBParameter("customer_id", customerId));
+
+        var recommendations = new List<ModelRecommendation>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            recommendations.Add(new ModelRecommendation(
+                reader.GetString(0), reader.GetInt32(1), reader.GetDouble(2), reader.GetString(3)));
+        }
+        return recommendations;
+    }
+
+    public async Task<IReadOnlyList<ModelProductRecommendation>> GetModelProductRecommendationsAsync(
+        string customerId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken);
+        if (!await GoldTableExistsAsync(connection, "model_product_recommendations", cancellationToken))
+        {
+            return [];
+        }
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT product_code, product_name, category, recommendation_rank, score, reason
+            FROM gold.model_product_recommendations
+            WHERE customer_id = $customer_id
+            ORDER BY recommendation_rank
+            """;
+        command.Parameters.Add(new DuckDBParameter("customer_id", customerId));
+
+        var products = new List<ModelProductRecommendation>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            products.Add(new ModelProductRecommendation(
+                reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt32(3), reader.GetDouble(4), reader.GetString(5)));
+        }
+        return products;
+    }
+
+    public async Task<IReadOnlyList<ModelEvaluation>> GetModelEvaluationAsync(CancellationToken cancellationToken = default)
+    {
+        await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken);
+        if (!await GoldTableExistsAsync(connection, "model_evaluation", cancellationToken))
+        {
+            return [];
+        }
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT split, reference_date, level, model, k, customers, precision_at_k, recall_at_k, hit_rate_at_k, map_at_k, chosen
+            FROM gold.model_evaluation
+            ORDER BY level, split, k, model
+            """;
+
+        var rows = new List<ModelEvaluation>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            rows.Add(new ModelEvaluation(
+                reader.GetString(0),
+                DateOnly.FromDateTime(reader.GetDateTime(1)),
+                reader.GetString(2),
+                reader.GetString(3),
+                reader.GetInt32(4),
+                reader.GetInt64(5),
+                reader.IsDBNull(6) ? null : reader.GetDouble(6),
+                reader.IsDBNull(7) ? null : reader.GetDouble(7),
+                reader.GetDouble(8),
+                reader.IsDBNull(9) ? null : reader.GetDouble(9),
+                reader.GetBoolean(10)));
+        }
+        return rows;
+    }
+
     public async Task<IReadOnlyList<ExampleCustomer>> GetExampleCustomersAsync(CancellationToken cancellationToken = default)
     {
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken);

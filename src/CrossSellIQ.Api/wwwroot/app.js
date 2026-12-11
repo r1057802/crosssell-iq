@@ -7,6 +7,19 @@ const form = document.getElementById("search-form");
 const customerInput = document.getElementById("customer-id");
 const customerError = document.getElementById("customer-id-error");
 const limitSelect = document.getElementById("limit");
+const modeSelect = document.getElementById("mode");
+const resultMode = document.getElementById("result-mode");
+const scoreHintPersonalized = document.getElementById("score-hint-personalized");
+const scoreHintBaseline = document.getElementById("score-hint-baseline");
+
+const evaluationStatus = document.getElementById("evaluation-status");
+const evaluationWrapper = document.getElementById("evaluation-wrapper");
+const evaluationRows = document.getElementById("evaluation-rows");
+
+const MODE_LABELS = {
+    personalized: "Personalized model",
+    baseline: "Baseline (popularity)",
+};
 const submitButton = document.getElementById("submit-button");
 
 const examplesStatus = document.getElementById("examples-status");
@@ -116,6 +129,9 @@ function scoreCell(score) {
 
 function renderRecommendations(data) {
     resultCustomer.textContent = data.customerId;
+    resultMode.textContent = MODE_LABELS[data.mode] ?? data.mode;
+    show(scoreHintPersonalized, data.mode === "personalized");
+    show(scoreHintBaseline, data.mode !== "personalized");
 
     resultPurchased.replaceChildren();
     if (data.purchasedCategories.length === 0) {
@@ -186,7 +202,8 @@ async function loadRecommendations(customerId) {
     results.setAttribute("aria-busy", "true");
 
     try {
-        const url = `/api/recommendations/${encodeURIComponent(customerId)}?limit=${encodeURIComponent(limitSelect.value)}`;
+        const url = `/api/recommendations/${encodeURIComponent(customerId)}`
+            + `?limit=${encodeURIComponent(limitSelect.value)}&mode=${encodeURIComponent(modeSelect.value)}`;
         const response = await fetch(url, { headers: { Accept: "application/json" } });
         if (!response.ok) {
             const problem = await readProblem(response);
@@ -270,4 +287,135 @@ async function loadExampleCustomers() {
     }
 }
 
+function formatMetric(value) {
+    return typeof value === "number" ? value.toFixed(4) : "Not available";
+}
+
+// Shows the test results: the popularity baseline next to the model chosen on the validation week, per level.
+const EVALUATION_LINES = [
+    { level: "category", label: "Product types", metric: "precisionAtK", name: "precision", k: 1 },
+    { level: "category", label: "Product types", metric: "recallAtK", name: "recall", k: 5 },
+    { level: "category", label: "Product types", metric: "mapAtK", name: "MAP", k: 5 },
+    { level: "product", label: "Products", metric: "recallAtK", name: "recall", k: 12 },
+    { level: "product", label: "Products", metric: "mapAtK", name: "MAP", k: 12 },
+];
+
+function renderEvaluation(rows) {
+    const test = rows.filter((row) => row.split === "test");
+    const chosen = {
+        category: test.find((row) => row.level === "category" && row.chosen),
+        product: test.find((row) => row.level === "product" && row.chosen),
+    };
+    const lines = [];
+    for (const line of EVALUATION_LINES) {
+        const model = chosen[line.level];
+        if (!model) {
+            continue;
+        }
+        const find = (name) => test.find((row) => row.level === line.level && row.model === name && row.k === line.k);
+        const baseline = find("baseline");
+        const personalized = find(model.model);
+        if (baseline && personalized) {
+            lines.push([`${line.label}, ${line.name}@${line.k}`, baseline[line.metric], personalized[line.metric]]);
+        }
+    }
+
+    evaluationRows.replaceChildren();
+    for (const [label, baselineValue, modelValue] of lines) {
+        const row = document.createElement("tr");
+        for (const text of [label, formatMetric(baselineValue), formatMetric(modelValue)]) {
+            const cell = document.createElement("td");
+            cell.textContent = text;
+            row.append(cell);
+        }
+        evaluationRows.append(row);
+    }
+
+    if (lines.length === 0) {
+        evaluationStatus.textContent = "No evaluation results are available.";
+        return;
+    }
+    const first = chosen.category ?? chosen.product;
+    evaluationStatus.textContent = `Test week from ${first.referenceDate}, ${first.customers.toLocaleString("en")} customers.`
+        + (chosen.category ? ` Model for product types: ${chosen.category.model}.` : "")
+        + (chosen.product ? ` Model for products: ${chosen.product.model}.` : "");
+    show(evaluationWrapper, true);
+}
+
+async function loadEvaluation() {
+    try {
+        const response = await fetch("/api/model-evaluation", { headers: { Accept: "application/json" } });
+        if (!response.ok) {
+            const problem = await readProblem(response);
+            evaluationStatus.textContent = `${problem.title}. ${problem.detail}`;
+            return;
+        }
+        renderEvaluation(await response.json());
+    } catch {
+        evaluationStatus.textContent = "The evaluation could not be loaded. Check that the API is running.";
+    }
+}
+
+const agentForm = document.getElementById("agent-form");
+const agentMessage = document.getElementById("agent-message");
+const agentError = document.getElementById("agent-error");
+const agentButton = document.getElementById("agent-button");
+const agentStatus = document.getElementById("agent-status");
+const agentResult = document.getElementById("agent-result");
+const agentReply = document.getElementById("agent-reply");
+const agentTools = document.getElementById("agent-tools");
+
+function setAgentError(message) {
+    agentError.textContent = message;
+    show(agentError, Boolean(message));
+    agentMessage.setAttribute("aria-invalid", message ? "true" : "false");
+}
+
+agentForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const message = agentMessage.value.trim();
+    const customerId = customerInput.value.trim().toLowerCase();
+    if (!message) {
+        setAgentError("Type a question first.");
+        agentMessage.focus();
+        return;
+    }
+    if (customerId && !CUSTOMER_ID_PATTERN.test(customerId)) {
+        setAgentError("The customer ID in the field above is not a valid 64-character hash.");
+        return;
+    }
+
+    setAgentError("");
+    show(agentResult, false);
+    agentStatus.textContent = "The assistant is thinking...";
+    show(agentStatus, true);
+    agentButton.disabled = true;
+    try {
+        const response = await fetch("/api/agent", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({ message, customerId: customerId || null }),
+        });
+        if (!response.ok) {
+            const problem = await readProblem(response);
+            agentStatus.textContent = response.status === 429
+                ? "Too many questions in a short time. Wait a minute and try again."
+                : `${problem.title}. ${problem.detail}`;
+            return;
+        }
+        const data = await response.json();
+        agentReply.textContent = data.reply;
+        agentTools.textContent = data.toolCalls.length > 0
+            ? data.toolCalls.map((call) => call.name).join(", ")
+            : "none";
+        show(agentStatus, false);
+        show(agentResult, true);
+    } catch {
+        agentStatus.textContent = "The assistant could not be reached. Check that the API is running.";
+    } finally {
+        agentButton.disabled = false;
+    }
+});
+
 loadExampleCustomers();
+loadEvaluation();

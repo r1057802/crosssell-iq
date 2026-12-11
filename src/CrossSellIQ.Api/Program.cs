@@ -1,3 +1,6 @@
+using System.Threading.RateLimiting;
+using CrossSellIQ.Api.Controllers;
+using Microsoft.AspNetCore.RateLimiting;
 using CrossSellIQ.Api.Data;
 using CrossSellIQ.Api.Repositories;
 using CrossSellIQ.Api.Services;
@@ -12,6 +15,31 @@ builder.Services.AddOptions<DuckDbOptions>()
 builder.Services.AddSingleton<DuckDbConnectionFactory>();
 builder.Services.AddScoped<IRecommendationRepository, DuckDbRecommendationRepository>();
 builder.Services.AddScoped<RecommendationService>();
+
+// The AI agent, backed by the Gemini API. Without GEMINI_API_KEY the agent endpoint answers 503 and the rest of
+// the app works as before.
+builder.Services.Configure<AgentOptions>(builder.Configuration.GetSection(AgentOptions.SectionName));
+builder.Services.AddScoped<AgentTools>();
+builder.Services.AddHttpClient<AgentService>(client =>
+{
+    client.BaseAddress = AgentService.GeminiBaseAddress;
+    client.Timeout = TimeSpan.FromSeconds(60);
+});
+
+// The Gemini free tier allows only a few model calls per minute and one question can take several calls, so
+// the endpoint is limited for all callers together. One shared limit is used because the client IP is not
+// reliable behind the Azure ingress without a trusted-proxy configuration.
+builder.Services.AddRateLimiter(limiter =>
+{
+    limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    limiter.AddFixedWindowLimiter(AgentController.RateLimitPolicy, window =>
+    {
+        window.PermitLimit = builder.Configuration.GetValue("Agent:RequestsPerMinute", 4);
+        window.Window = TimeSpan.FromMinutes(1);
+        window.QueueLimit = 0;
+        window.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+    });
+});
 
 builder.Services.AddControllers();
 builder.Services.AddProblemDetails();
@@ -47,6 +75,7 @@ app.Use(async (context, next) =>
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
+app.UseRateLimiter();
 app.MapControllers();
 app.MapHealthChecks("/health");
 
