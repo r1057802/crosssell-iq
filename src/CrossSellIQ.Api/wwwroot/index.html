@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>CrossSellIQ</title>
-    <meta name="description" content="Baseline recommendations of product categories an H&amp;M customer has not bought yet.">
+    <meta name="description" content="The product types and products an H&amp;M customer is likely to buy in the next 7 days, based on what most customers bought in the last 7 days.">
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="styles.css">
     <script src="app.js" defer></script>
@@ -13,11 +13,11 @@
     <header class="site-header">
         <div class="container">
             <p class="brand">CrossSellIQ</p>
-            <h1>Which product category could this H&amp;M customer buy next?</h1>
+            <h1>What will this H&amp;M customer buy in the next 7 days?</h1>
             <p class="lead">
-                Enter a customer ID to see popular product categories the customer has not bought yet,
-                ranked by popularity. This is the baseline version: every customer gets the same ranking,
-                without the categories they already bought.
+                Enter a customer ID to see the product types and the products the customer is likely to buy in
+                the next 7 days, including items the customer bought before. This is the baseline version: it shows
+                what most customers bought in the last 7 days, the same for everyone.
             </p>
         </div>
     </header>
@@ -35,7 +35,7 @@
                 </div>
                 <div class="form-row">
                     <div class="field field-small">
-                        <label for="limit">Number of recommendations</label>
+                        <label for="limit">Number of product types</label>
                         <select id="limit" name="limit">
                             <option value="3">3</option>
                             <option value="5" selected>5</option>
@@ -67,7 +67,7 @@
                         <dd id="result-customer" class="mono"></dd>
                     </div>
                     <div>
-                        <dt>Already bought</dt>
+                        <dt>Product types bought before</dt>
                         <dd><ul id="result-purchased" class="tags"></ul></dd>
                     </div>
                 </dl>
@@ -75,11 +75,11 @@
 
                 <div class="table-wrapper">
                     <table id="result-table">
-                        <caption class="visually-hidden">Recommended categories, highest score first</caption>
+                        <caption>Product types</caption>
                         <thead>
                             <tr>
                                 <th scope="col">Rank</th>
-                                <th scope="col">Category</th>
+                                <th scope="col">Product type</th>
                                 <th scope="col">Score</th>
                                 <th scope="col">Reason</th>
                             </tr>
@@ -87,13 +87,29 @@
                         <tbody id="result-rows"></tbody>
                     </table>
                 </div>
-                <p class="hint">
-                    Score: the number of customers who bought the category, divided by the number of buyers of
-                    the most popular category (0 to 1). It shows popularity and is not a purchase probability.
+
+                <div class="table-wrapper">
+                    <table id="product-table">
+                        <caption>Products</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">Rank</th>
+                                <th scope="col">Product</th>
+                                <th scope="col">Score</th>
+                                <th scope="col">Reason</th>
+                            </tr>
+                        </thead>
+                        <tbody id="product-rows"></tbody>
+                    </table>
+                </div>
+                <p id="score-hint-baseline" class="hint">
+                    Score (baseline): the number of customers who bought the product type or product in the last 7
+                    days, divided by the number of buyers of the most bought one (0 to 1). It shows popularity and is
+                    not a purchase probability.
                 </p>
                 <p class="hint">
-                    Top products: per category, the products bought by the most customers in the last 28 days of the
-                    data. A product includes all its colours. Its score is relative to the top product in that category.
+                    A product includes all its colours. The products under a product type are the most bought products
+                    of that type in the last 7 days; their score is relative to the top product of that type.
                 </p>
             </div>
         </section>

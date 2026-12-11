@@ -202,10 +202,14 @@ def check_gold(con):
                         FROM gold.customer_categories GROUP BY category
                     ) b USING (category)
                     WHERE p.unique_buyers <> coalesce(b.buyers, 0)""") == 0)
-    check("popularity scores are normalized",
+    check("popularity scores are normalized recent buyer counts",
           scalar("""SELECT count(*) FROM gold.category_popularity
-                    WHERE popularity_score < 0 OR popularity_score > 1 OR NOT isfinite(popularity_score)""") == 0
-          and scalar("SELECT max(popularity_score) FROM gold.category_popularity") == 1.0)
+                    WHERE popularity_score < 0 OR popularity_score > 1 OR NOT isfinite(popularity_score)
+                       OR recent_buyers < 0 OR recent_buyers > unique_buyers""") == 0
+          and scalar("SELECT max(popularity_score) FROM gold.category_popularity") == 1.0
+          and scalar("""SELECT count(*) FROM gold.category_popularity
+                       WHERE popularity_score = 1.0 AND recent_buyers <> (SELECT max(recent_buyers)
+                                                                          FROM gold.category_popularity)""") == 0)
     check("example customers are real and have correct counts",
           scalar("""SELECT count(*) FROM gold.example_customers e
                     LEFT JOIN gold.customers c USING (customer_id)
@@ -215,6 +219,15 @@ def check_gold(con):
                     ) b USING (customer_id)
                     WHERE c.customer_id IS NULL
                        OR e.purchased_category_count <> coalesce(b.category_count, 0)""") == 0)
+    check("article categories are exactly the recommendable categories",
+          scalar("""SELECT count(*) FROM (
+                      (SELECT DISTINCT category FROM gold.article_categories
+                       EXCEPT SELECT category FROM gold.category_popularity)
+                      UNION ALL
+                      (SELECT category FROM gold.category_popularity
+                       EXCEPT SELECT DISTINCT category FROM gold.article_categories)
+                    )""") == 0
+          and scalar("SELECT count(*) FROM gold.article_categories ANTI JOIN silver.articles USING (article_id)") == 0)
     check("top products belong to a recommendable category",
           scalar("SELECT count(*) FROM gold.category_top_products ANTI JOIN gold.category_popularity USING (category)") == 0)
     check("top products have valid scores and ranks",
@@ -222,6 +235,12 @@ def check_gold(con):
                     WHERE recent_buyers <= 0 OR product_score <= 0 OR product_score > 1
                        OR product_rank < 1 OR product_rank > 5""") == 0
           and scalar("SELECT count(*) FROM gold.category_top_products") > 0)
+    check("overall top products are valid",
+          scalar("""SELECT count(*) FROM gold.top_products
+                    WHERE recent_buyers <= 0 OR product_score <= 0 OR product_score > 1
+                       OR product_rank < 1 OR product_rank > 12""") == 0
+          and scalar("SELECT count(*) FROM gold.top_products") == 12
+          and scalar("SELECT count(*) FROM gold.top_products ANTI JOIN gold.category_popularity USING (category)") == 0)
     check("Gold source log matches Silver",
           scalar("""SELECT count(*) FROM (
                       (SELECT file_name, table_name, processed_at, row_count FROM silver.load_log

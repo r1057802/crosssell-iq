@@ -1,10 +1,10 @@
 # CrossSellIQ
 
-CrossSellIQ recommends product categories that an existing H&M customer has never bought before. It consists of a Python and DuckDB data pipeline, an ASP.NET Core API, and a web page served by that API.
+CrossSellIQ predicts which product types and which products an existing H&M customer is likely to buy in the next 7 days. A product type is for example Sneakers, Hoodie, or Bikini top; a product is one item in all its colours (`product_code`). Repeat purchases count: a type or product the customer bought before can be recommended again. The project consists of a Python and DuckDB data pipeline, an ASP.NET Core API, and a web page served by that API.
 
 **Live:** https://crossselliq.salmonpond-b87be68e.germanywestcentral.azurecontainerapps.io/
 
-This version is the **baseline**: it recommends the most popular categories the customer has not bought yet, ranked by popularity. Every customer gets the same ranking, minus the categories they already bought. Personalized recommendations follow in a later milestone.
+Recommendations have two levels: the top 5 product types and the top 12 products. This version is the **baseline**: the product types and products most customers bought in the last 7 days. Every customer gets the same list. Personalized recommendations follow in a later milestone.
 
 School project for Cloud & Ops and Artificial Intelligence, Thomas More (2026-2027).
 
@@ -93,7 +93,7 @@ This runs Bronze, Silver, and Gold in order and creates `data/crossselliq.duckdb
 
 ```
 No Silver changes: Gold is already up to date.    (or: Gold refreshed in ... s)
-All 10 Gold checks passed.
+All 14 Gold checks passed.
 ```
 
 The pipeline is incremental: a second run processes nothing new and changes nothing.
@@ -103,7 +103,7 @@ The pipeline is incremental: a second run processes nothing new and changes noth
 | `.venv\Scripts\python.exe pipeline\check_quality.py` | Validate an existing database without changing it |
 | `.venv\Scripts\python.exe pipeline\raw_to_bronze.py` | Run one layer (also `bronze_to_silver.py`, `silver_to_gold.py`) |
 | `.venv\Scripts\python.exe pipeline\run_pipeline.py --full-refresh` | Rebuild everything from the raw files |
-| `.venv\Scripts\python.exe pipeline\export_gold.py` | Write the Gold tables to `data/crossselliq_gold.duckdb`, the small copy used in Azure |
+| `.venv\Scripts\python.exe pipeline\export_gold.py` | Write the Gold tables the API reads to `data/crossselliq_gold.duckdb`, the copy used in Azure |
 
 DuckDB allows only one writer at a time. Close notebook kernels that have the database open before running the pipeline. A running API does not block the pipeline: it opens a read-only connection per request and closes it right away.
 
@@ -165,9 +165,9 @@ The tests use an in-memory fake repository instead of the database, so they also
 
 - a valid customer gets recommendations;
 - an unknown customer returns `404`, and invalid input returns `400`;
-- categories the customer already bought are never recommended;
-- recommendations are sorted by score;
-- products belong to their category and are sorted by rank;
+- product types the customer bought before can be recommended again (repeat purchases count);
+- recommendations are sorted by score, and the baseline products are the overall top products in rank order;
+- products belong to their product type and are sorted by rank;
 - an unavailable database returns `503` without internal details.
 
 ## API
@@ -176,57 +176,74 @@ All responses are JSON. Errors use the standard [problem details](https://www.rf
 
 ### `GET /api/recommendations/{customerId}`
 
-Baseline recommendations for one customer.
+Recommendations for one customer: the baseline, the same product types and products for every customer.
 
 | Parameter | Where | Rules |
 |---|---|---|
 | `customerId` | path | 64-character hexadecimal hash; surrounding spaces and uppercase letters are accepted |
-| `limit` | query, optional | 1 to 20, default 5 |
+| `limit` | query, optional | Number of product types, 1 to 20, default 5. The product list always has up to 12 products. |
 
-Example: `GET /api/recommendations/0000423b00ade91418cceaf3b26c6af3dd342b51fd051eec9c12fb36984420fa?limit=2`
+Example: `GET /api/recommendations/00000dbacae5abe5e23885899a1fa44253a17956c6d1c3d25f88aa139fdfc657?limit=2`
 
 ```json
 {
-  "customerId": "0000423b00ade91418cceaf3b26c6af3dd342b51fd051eec9c12fb36984420fa",
+  "customerId": "00000dbacae5abe5e23885899a1fa44253a17956c6d1c3d25f88aa139fdfc657",
   "recommendations": [
     {
-      "category": "Socks & Tights",
-      "score": 0.2445,
-      "reason": "Popular category this customer has not bought before",
+      "category": "Trousers",
+      "score": 1,
+      "reason": "Bought by many customers in the last 7 days",
       "products": [
-        { "productCode": "0372860", "name": "7p Basic Shaftless", "type": "Socks", "score": 1 },
-        { "productCode": "0683001", "name": "Pattern 7p Socks", "type": "Socks", "score": 0.3759 }
+        { "productCode": "0751471", "name": "Pluto RW slacks (1)", "type": "Trousers", "score": 1 },
+        { "productCode": "0573085", "name": "Madison skinny HW", "type": "Trousers", "score": 0.8166 }
       ]
     },
     {
-      "category": "Nightwear",
-      "score": 0.1553,
-      "reason": "Popular category this customer has not bought before",
+      "category": "Sweater",
+      "score": 0.9055,
+      "reason": "Bought by many customers in the last 7 days",
       "products": [
-        { "productCode": "0536139", "name": "Alex Jogger (J)", "type": "Pyjama bottom", "score": 1 },
-        { "productCode": "0785034", "name": "Birdie LL PJ (J)", "type": "Pyjama set", "score": 0.3926 }
+        { "productCode": "0924243", "name": "Ohlsson", "type": "Sweater", "score": 1 },
+        { "productCode": "0915529", "name": "Liliana", "type": "Sweater", "score": 0.8094 }
       ]
     }
   ],
-  "purchasedCategories": ["Accessories", "Garment Full body", "Garment Lower body", "Garment Upper body", "Shoes", "Swimwear", "Underwear"],
+  "products": [
+    {
+      "rank": 1,
+      "productCode": "0751471",
+      "name": "Pluto RW slacks (1)",
+      "type": "Trousers",
+      "score": 1,
+      "reason": "Bought by many customers in the last 7 days"
+    },
+    {
+      "rank": 2,
+      "productCode": "0924243",
+      "name": "Ohlsson",
+      "type": "Sweater",
+      "score": 0.9932,
+      "reason": "Bought by many customers in the last 7 days"
+    }
+  ],
+  "purchasedCategories": ["Blazer", "Dress", "Gloves", "Hoodie", "Jacket", "Jumpsuit/Playsuit", "Shirt", "Skirt", "Sweater", "T-shirt", "Top", "Trousers", "Vest top"],
   "message": null
 }
 ```
 
-The example shows two products per category for brevity; the API returns up to five.
+The example is shortened: the API returns up to five top products per product type and twelve products in `products`. Trousers and Sweater are recommended even though the customer bought them before: repeat purchases count.
 
 | Situation | Status | Response |
 |---|---|---|
-| Customer found | `200` | Recommendations, highest score first |
-| Customer has no purchases in a recommendable category | `200` | The most popular categories, with a `message` |
-| Customer already bought every category | `200` | Empty `recommendations`, with a `message` |
+| Customer found | `200` | Product types and products, highest score first |
+| Customer has no purchases in a recommendable product type | `200` | The baseline, with a `message` |
 | Customer ID is empty or not a 64-character hash, or `limit` is out of range | `400` | Problem details |
 | Customer ID is valid but not in the dataset | `404` | Problem details |
 | Database unavailable | `503` | Problem details; the cause is only written to the server log |
 
 ### `GET /api/example-customers`
 
-Twelve real customers from `gold.example_customers` with different purchase histories (0, 1, 2 to 3, and 4 or more categories), used by the web page for demos.
+Twelve real customers from `gold.example_customers` with different purchase histories (0, 1, 2 to 3, and 4 or more product types), used by the web page for demos.
 
 ```json
 [
@@ -238,28 +255,25 @@ Twelve real customers from `gold.example_customers` with different purchase hist
 
 Returns `Healthy` (`200`) when the API runs and the Gold tables can be read, otherwise `Unhealthy` (`503`).
 
-## The baseline score
+## The question and the baseline
 
-`score` is `gold.category_popularity.popularity_score`: the number of distinct customers who bought the category, divided by the number of distinct buyers of the most popular category. It ranges from 0 to 1, where 1 is the most popular category (Garment Upper body).
+The question is: **which product types and which products will an existing customer buy in the next 7 days?** A purchase event is any purchase of a recommendable product type or product in the 7 days from the reference date on. Repeat purchases count. This replaced the first question of the project (the first purchase in a product type the customer never bought, within 30 days): with that question, popularity alone already ranked almost every new purchase correctly, so a model could add little.
 
-The score measures popularity across all customers. It is **not** a predicted probability that this customer will buy the category.
+The **baseline** answers the same question without looking at the customer: what most customers bought in the last 7 days of the data, the same list for everyone.
 
-Two data rules affect the result:
+- Product types: `gold.category_popularity.popularity_score` is the number of distinct buyers of the type in the last 7 days (`recent_buyers`) divided by that of the most bought type. It ranges from 0 to 1. `unique_buyers` keeps the number of buyers over all data.
+- Products: `gold.top_products` holds the 12 products with the most distinct buyers in the last 7 days, with the same kind of score.
+- Inside every recommended product type, `gold.category_top_products` lists its five most bought products of the last 7 days.
 
-- The `Unknown` product group is never recommended and does not count as a purchased category. 506 customers only bought `Unknown` articles; like the 9,699 customers who never bought anything, they have no recommendable purchase history and get the most popular categories.
-- Very small categories (for example `Fun`, with 5 buyers) stay recommendable, but their score is close to 0, so they always rank last.
+The scores show popularity. They are **not** predicted probabilities that this customer will buy.
 
-### Top products per category
+Three data rules decide which product types exist (`gold.article_categories` maps every article to its type):
 
-The recommendation works in two steps: first the categories above, then the products inside each recommended category. The products come from `gold.category_top_products`:
+- The type is `product_type_name`. The product group (`product_group_name`, for example "Shoes") was used first, but with about 14 groups it was too coarse.
+- Duplicate type names are merged into the more common name, for example "Earrings" into "Earring", "Flat shoes" into "Flat shoe", and "Beanie" into "Hat/beanie" (the full list is `TYPE_MERGES` in `pipeline/silver_to_gold.py`).
+- Only types with at least 5,000 distinct buyers are recommendable: 73 types. Rarer types (for example "Dog Wear") and `Unknown` are never recommended.
 
-- A product is a `product_code`, so all colours of one item count as one product.
-- Only purchases from the last 28 days of the data count, because fashion is seasonal and older products may no longer be sold.
-- Per category, the five products with the most distinct buyers are kept. The product `score` is the number of buyers divided by the number of buyers of the top product in that category (0 to 1).
-- Because the category is new to the customer, the customer cannot have bought any of these products before, so no per-customer product table is needed.
-- A category without purchases in the last 28 days (for example `Furniture`) has an empty `products` list. Small categories can have fewer than five products.
-
-Like the category score, the product score shows popularity. It is **not** a purchase probability.
+A product is a `product_code`: all colours of one item count as one product. Customers without a purchase in a recommendable type get the baseline, with a message.
 
 ## Configuration
 

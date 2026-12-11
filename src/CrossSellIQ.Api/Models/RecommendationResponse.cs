@@ -1,16 +1,22 @@
 namespace CrossSellIQ.Api.Models;
 
-/// <summary>Step 2 of a recommendation: one of the most bought products inside a recommended category.</summary>
+/// <summary>One of the most bought products of the last 7 days inside a recommended product type.</summary>
 public sealed record ProductRecommendation(string ProductCode, string Name, string Type, double Score);
 
+/// <summary>A recommended product type, with the most bought products of that type as examples.</summary>
 public sealed record Recommendation(string Category, double Score, string Reason, IReadOnlyList<ProductRecommendation> Products);
 
+/// <summary>A recommended product (product_code: all colours of one item), ranked by popularity.</summary>
+public sealed record RecommendedProduct(int Rank, string ProductCode, string Name, string Type, double Score, string Reason);
+
 /// <summary>
-/// Response of GET /api/recommendations/{customerId}. Message is only set for special cases,
-/// such as a customer without purchases in a recommendable category.
+/// Response of GET /api/recommendations/{customerId}: what the customer is likely to buy in the next 7 days, at two
+/// levels. Recommendations are product types; Products are individual products. Message is only set for special
+/// cases, such as a customer without purchases in a recommendable product type.
 /// </summary>
 public sealed record RecommendationResponse(
     string CustomerId,
     IReadOnlyList<Recommendation> Recommendations,
+    IReadOnlyList<RecommendedProduct> Products,
     IReadOnlyList<string> PurchasedCategories,
     string? Message);

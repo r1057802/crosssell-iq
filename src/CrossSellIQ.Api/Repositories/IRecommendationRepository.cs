@@ -14,7 +14,11 @@ public interface IRecommendationRepository
 
     Task<IReadOnlyList<string>> GetPurchasedCategoriesAsync(string customerId, CancellationToken cancellationToken = default);
 
+    /// <summary>The most bought products of the last 7 days per product type (gold.category_top_products).</summary>
     Task<IReadOnlyList<TopProduct>> GetTopProductsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>The most bought products of the last 7 days over all product types (gold.top_products).</summary>
+    Task<IReadOnlyList<OverallTopProduct>> GetOverallTopProductsAsync(CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<ExampleCustomer>> GetExampleCustomersAsync(CancellationToken cancellationToken = default);
 }

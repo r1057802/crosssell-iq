@@ -286,6 +286,16 @@ table {
     border-collapse: collapse;
 }
 
+caption {
+    text-align: left;
+    font-weight: 600;
+    padding: 8px 0;
+}
+
+.table-wrapper + .table-wrapper {
+    margin-top: 24px;
+}
+
 th,
 td {
     text-align: left;

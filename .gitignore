@@ -29,3 +29,6 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Browser test snapshots (Playwright MCP)
+.playwright-mcp/

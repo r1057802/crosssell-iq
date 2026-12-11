@@ -9,7 +9,10 @@ namespace CrossSellIQ.Api.Controllers;
 [Produces("application/json")]
 public sealed class RecommendationsController(RecommendationService service) : ControllerBase
 {
-    /// <summary>Baseline recommendations: popular categories the customer has never bought.</summary>
+    /// <summary>
+    /// What the customer is likely to buy in the next 7 days: product types (each with popular products of that
+    /// type) and 12 products, ranked by popularity in the last 7 days.
+    /// </summary>
     [HttpGet("recommendations/{customerId}")]
     [ProducesResponseType<RecommendationResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
