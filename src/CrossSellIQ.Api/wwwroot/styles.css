@@ -110,7 +110,8 @@ label {
 }
 
 input,
-select {
+select,
+textarea {
     font: inherit;
     color: var(--text);
     background: var(--surface);
@@ -125,8 +126,23 @@ select {
     width: 100%;
 }
 
-input[aria-invalid="true"] {
+input[aria-invalid="true"],
+textarea[aria-invalid="true"] {
     border-color: var(--error);
+}
+
+#agent-message {
+    width: 100%;
+    resize: vertical;
+}
+
+#agent-form {
+    margin-bottom: 12px;
+}
+
+.agent-reply {
+    white-space: pre-wrap;
+    margin: 0 0 8px;
 }
 
 .form-row {

@@ -48,6 +48,7 @@ public class RecommendationsApiTests
     [InlineData("/api/recommendations/%20")]
     [InlineData($"/api/recommendations/{FakeRecommendationRepository.CustomerWithHistory}?limit=0")]
     [InlineData($"/api/recommendations/{FakeRecommendationRepository.CustomerWithHistory}?limit=abc")]
+    [InlineData($"/api/recommendations/{FakeRecommendationRepository.CustomerWithHistory}?mode=magic")]
     public async Task InvalidInput_Returns400(string url)
     {
         using var client = CreateClient<FakeRecommendationRepository>();
@@ -67,6 +68,30 @@ public class RecommendationsApiTests
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync();
         Assert.DoesNotContain("locked", body, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task PersonalizedMode_Returns200WithModelRanking()
+    {
+        using var client = CreateClient<FakeRecommendationRepository>();
+
+        var body = await client.GetFromJsonAsync<RecommendationResponse>(
+            $"/api/recommendations/{FakeRecommendationRepository.CustomerWithHistory}?mode=personalized");
+
+        Assert.NotNull(body);
+        Assert.Equal("personalized", body.Mode);
+        Assert.Equal("Bikini top", body.Recommendations[0].Category);
+    }
+
+    [Fact]
+    public async Task ModelEvaluation_Returns200()
+    {
+        using var client = CreateClient<FakeRecommendationRepository>();
+
+        var rows = await client.GetFromJsonAsync<List<ModelEvaluation>>("/api/model-evaluation");
+
+        Assert.NotNull(rows);
+        Assert.Contains(rows, r => r.Model == "ensemble" && r.Chosen);
     }
 
     [Fact]

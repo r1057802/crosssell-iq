@@ -20,5 +20,13 @@ public interface IRecommendationRepository
     /// <summary>The most bought products of the last 7 days over all product types (gold.top_products).</summary>
     Task<IReadOnlyList<OverallTopProduct>> GetOverallTopProductsAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>The customer's personalized top product types, ordered by rank; empty when the model has none.</summary>
+    Task<IReadOnlyList<ModelRecommendation>> GetModelRecommendationsAsync(string customerId, CancellationToken cancellationToken = default);
+
+    /// <summary>The customer's personalized top products, ordered by rank; empty when the model has none.</summary>
+    Task<IReadOnlyList<ModelProductRecommendation>> GetModelProductRecommendationsAsync(string customerId, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<ModelEvaluation>> GetModelEvaluationAsync(CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<ExampleCustomer>> GetExampleCustomersAsync(CancellationToken cancellationToken = default);
 }

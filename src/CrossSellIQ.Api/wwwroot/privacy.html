@@ -13,7 +13,7 @@
         <div class="container">
             <p class="brand"><a href="/">CrossSellIQ</a></p>
             <h1>Privacy Policy</h1>
-            <p class="lead">Last updated: 20 November 2026</p>
+            <p class="lead">Last updated: 5 December 2026</p>
         </div>
     </header>
 
@@ -45,6 +45,11 @@
                 CrossSellIQ API to look up the recommendations. The application does not store the IDs you enter
                 and does not write them to its own logs.
             </p>
+            <p>
+                When you ask the assistant a question, the API sends your question, the selected customer ID, and the
+                recommendation data it looks up to the Google Gemini API, which writes the answer. The application
+                does not store your question. Do not enter personal data in the question field.
+            </p>
 
             <h2>Cookies, accounts, and tracking</h2>
             <ul>
@@ -75,14 +80,17 @@
             <ul>
                 <li>Microsoft Azure: hosting of the application and its database, and the technical logs.</li>
                 <li>GitHub: source code and the container image of the application. GitHub does not receive the data you enter on this website.</li>
+                <li>Google (Gemini API, free tier): writes the assistant's answers. It receives only the questions sent to the assistant and the data described above.</li>
             </ul>
 
             <h2>Where the data is processed</h2>
             <p>
                 The application, its database, and its logs run in the Microsoft Azure Germany West Central region,
-                inside the European Union. CrossSellIQ itself does not transfer data you enter to countries outside
-                the European Union. How Microsoft processes data within its own services is described in the
-                <a href="https://privacy.microsoft.com/privacystatement">Microsoft Privacy Statement</a>.
+                inside the European Union. Questions for the assistant are processed by Google, which can process
+                data outside the European Union. How Microsoft and Google process data within their own services is
+                described in the <a href="https://privacy.microsoft.com/privacystatement">Microsoft Privacy
+                Statement</a> and the <a href="https://ai.google.dev/gemini-api/terms">Gemini API Additional Terms of
+                Service</a>.
             </p>
 
             <h2>Your rights</h2>
@@ -95,7 +103,7 @@
                 <li>object to processing based on legitimate interest (objection).</li>
             </ul>
             <p>
-                In practice, the application does not store the customer IDs you enter, and the technical logs are
+                In practice, the application does not store the customer IDs or questions you enter, and the technical logs are
                 deleted automatically after 30 days. Send questions or requests to
                 <a href="mailto:r1057802@student.thomasmore.be">r1057802@student.thomasmore.be</a>.
             </p>

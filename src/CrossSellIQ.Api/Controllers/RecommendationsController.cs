@@ -11,7 +11,8 @@ public sealed class RecommendationsController(RecommendationService service) : C
 {
     /// <summary>
     /// What the customer is likely to buy in the next 7 days: product types (each with popular products of that
-    /// type) and 12 products, ranked by popularity in the last 7 days.
+    /// type) and 12 products. mode=baseline (default) ranks by popularity in the last 7 days; mode=personalized uses
+    /// the models and falls back to the baseline when they have no result.
     /// </summary>
     [HttpGet("recommendations/{customerId}")]
     [ProducesResponseType<RecommendationResponse>(StatusCodes.Status200OK)]
@@ -21,9 +22,10 @@ public sealed class RecommendationsController(RecommendationService service) : C
     public async Task<IActionResult> GetRecommendations(
         string customerId,
         [FromQuery] int limit = RecommendationService.DefaultLimit,
+        [FromQuery] string mode = RecommendationService.BaselineMode,
         CancellationToken cancellationToken = default)
     {
-        var result = await service.GetRecommendationsAsync(customerId, limit, cancellationToken);
+        var result = await service.GetRecommendationsAsync(customerId, limit, mode, cancellationToken);
 
         return result.Status switch
         {
@@ -36,6 +38,10 @@ public sealed class RecommendationsController(RecommendationService service) : C
                 statusCode: StatusCodes.Status400BadRequest,
                 title: "Invalid limit",
                 detail: $"The limit must be between 1 and {RecommendationService.MaxLimit}."),
+            RecommendationStatus.InvalidMode => Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "Invalid mode",
+                detail: $"The mode must be '{RecommendationService.BaselineMode}' or '{RecommendationService.PersonalizedMode}'."),
             RecommendationStatus.CustomerNotFound => Problem(
                 statusCode: StatusCodes.Status404NotFound,
                 title: "Customer not found",
@@ -50,4 +56,11 @@ public sealed class RecommendationsController(RecommendationService service) : C
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> GetExampleCustomers(CancellationToken cancellationToken = default)
         => Ok(await service.GetExampleCustomersAsync(cancellationToken));
+
+    /// <summary>How the model and the baseline scored on the validation and test periods.</summary>
+    [HttpGet("model-evaluation")]
+    [ProducesResponseType<IReadOnlyList<ModelEvaluation>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> GetModelEvaluation(CancellationToken cancellationToken = default)
+        => Ok(await service.GetModelEvaluationAsync(cancellationToken));
 }

@@ -134,4 +134,83 @@ public class RecommendationServiceTests
         Assert.Empty(result.Response.PurchasedCategories);
         Assert.Equal(RecommendationService.NoRecommendableHistoryMessage, result.Response.Message);
     }
+
+    [Fact]
+    public async Task Personalized_UsesModelRanking_IncludingPurchasedProductTypes()
+    {
+        var result = await _service.GetRecommendationsAsync(
+            FakeRecommendationRepository.CustomerWithHistory, mode: RecommendationService.PersonalizedMode);
+
+        Assert.Equal(RecommendationStatus.Success, result.Status);
+        Assert.Equal(RecommendationService.PersonalizedMode, result.Response!.Mode);
+        // Model order; "Sweater" was bought before and stays in the list.
+        Assert.Equal(["Bikini top", "Sweater", "Sneakers", "Trousers", "Belt"], result.Response.Recommendations.Select(r => r.Category));
+        Assert.Null(result.Response.Message);
+    }
+
+    [Fact]
+    public async Task Personalized_UsesModelProductsAndReasonTexts()
+    {
+        var result = await _service.GetRecommendationsAsync(
+            FakeRecommendationRepository.CustomerWithHistory, mode: RecommendationService.PersonalizedMode);
+
+        var response = result.Response!;
+        Assert.Equal(["0372860", "0222222", "0333333"], response.Products.Select(p => p.ProductCode));
+        Assert.Equal(RecommendationService.ReasonTexts["bought_before"], response.Products[0].Reason);
+        Assert.Equal(RecommendationService.ReasonTexts["similar_customers"], response.Recommendations[0].Reason);
+        // The products inside a product type are the popular products of that type.
+        Assert.Equal(["0372860"], response.Recommendations[1].Products.Select(p => p.ProductCode));
+        // An unknown reason code falls back to the baseline text instead of failing.
+        Assert.Equal(RecommendationService.BaselineReason, response.Recommendations[4].Reason);
+    }
+
+    [Fact]
+    public async Task Personalized_WithoutModelProducts_UsesBaselineProducts()
+    {
+        var result = await _service.GetRecommendationsAsync(
+            FakeRecommendationRepository.CustomerWithoutModelProducts, mode: RecommendationService.PersonalizedMode);
+
+        Assert.Equal(RecommendationService.PersonalizedMode, result.Response!.Mode);
+        Assert.Equal(["0372860", "0706016", "0901330"], result.Response.Products.Select(p => p.ProductCode));
+    }
+
+    [Fact]
+    public async Task Personalized_RespectsLimit()
+    {
+        var result = await _service.GetRecommendationsAsync(
+            FakeRecommendationRepository.CustomerWithHistory, limit: 2, mode: RecommendationService.PersonalizedMode);
+
+        Assert.Equal(["Bikini top", "Sweater"], result.Response!.Recommendations.Select(r => r.Category));
+    }
+
+    [Fact]
+    public async Task Personalized_WithoutModelResult_FallsBackToBaseline()
+    {
+        var result = await _service.GetRecommendationsAsync(
+            FakeRecommendationRepository.CustomerWithoutHistory, mode: RecommendationService.PersonalizedMode);
+
+        Assert.Equal(RecommendationStatus.Success, result.Status);
+        Assert.Equal(RecommendationService.BaselineMode, result.Response!.Mode);
+        Assert.Equal("Sweater", result.Response.Recommendations[0].Category);
+        Assert.Equal(RecommendationService.NoRecommendableHistoryMessage, result.Response.Message);
+    }
+
+    [Fact]
+    public async Task Baseline_IsTheDefaultMode()
+    {
+        var result = await _service.GetRecommendationsAsync(FakeRecommendationRepository.CustomerWithHistory);
+
+        Assert.Equal(RecommendationService.BaselineMode, result.Response!.Mode);
+        Assert.Equal("Sweater", result.Response.Recommendations[0].Category);
+    }
+
+    [Theory]
+    [InlineData("random")]
+    [InlineData("")]
+    public async Task UnknownMode_IsInvalid(string mode)
+    {
+        var result = await _service.GetRecommendationsAsync(FakeRecommendationRepository.CustomerWithHistory, mode: mode);
+
+        Assert.Equal(RecommendationStatus.InvalidMode, result.Status);
+    }
 }

@@ -19,7 +19,7 @@ data/crossselliq.duckdb (3.1 GB)        1. build-and-test
       |                                 2. publish-image ----------> GitHub Container Registry
 pipeline/export_gold.py                 3. deploy                      ghcr.io/r1057802/crossselliq-api:<commit SHA>
       |                                     |                                 |
-data/crossselliq_gold.duckdb (~190 MB)      | OIDC login, no password         | image pull (public package)
+data/crossselliq_gold.duckdb (~670 MB)      | OIDC login, no password         | image pull (public package)
       |                                     v                                 v
       |  az storage file upload        Managed identity  -- Contributor --> Container App "crossselliq"
       |                                id-crossselliq-github  on rg only    (API + web page, port 8080)
@@ -51,7 +51,7 @@ The pipeline needs the 3.5 GB Kaggle transactions file and builds a 3.1 GB datab
 
 `pipeline/export_gold.py` copies the Gold tables the API reads into `data/crossselliq_gold.duckdb`:
 
-- It copies only the tables in `API_TABLES`: `customers`, `customer_categories`, `category_popularity`, `example_customers`, `category_top_products`, and `top_products`. Other Gold tables stay local.
+- It copies only the tables in `API_TABLES`: the baseline tables (including `top_products`) and, since Milestone 4, the model tables (`model_recommendations`, `model_product_recommendations`, `model_evaluation`). The training tables stay local. With the model tables the file is about 670 MB, below the 1 GB share quota.
 - It opens the full database read-only and does not change it.
 - It checks that every table has the same number of rows as the source, and stops with an error otherwise.
 - It writes to a temporary file and only replaces the old file when every check passed.
@@ -110,6 +110,7 @@ The cloud database only changes when it is uploaded again. Run these commands in
 
 ```powershell
 .venv\Scripts\python.exe pipeline\run_pipeline.py
+.venv\Scripts\python.exe ml\run_ml.py
 .venv\Scripts\python.exe pipeline\export_gold.py
 az storage file upload --account-name stcrossselliq1057 --share-name gold-data --source data\crossselliq_gold.duckdb
 $revision = az containerapp show --name crossselliq --resource-group rg-crossselliq --query properties.latestRevisionName --output tsv
@@ -120,7 +121,27 @@ The restart makes sure the running container opens the new file. The API opens a
 
 The upload replaces the file on the share in place. If it stops before 100% (for example with a network timeout), the share holds an incomplete file and the live app can fail. Run the upload again until it reaches 100%, then restart the revision. Check the result with `/health`.
 
-Upload the new database **before** merging code that reads new tables. The current app ignores extra tables, but new code can fail when a table it reads is missing.
+Upload the new database **before** merging code that reads new tables. The current app ignores extra tables, but new code can fail when a table it reads is missing. The model endpoints are an exception: without the model tables they fall back to the baseline.
+
+## The AI assistant's API key
+
+The assistant (`POST /api/agent`) needs a Google Gemini API key from the free tier (created in Google AI Studio, no credit card). It is the project's first real secret, so it is stored as a **Container App secret** and passed to the app as an environment variable. It is never in Git, in the image, or in GitHub.
+
+```powershell
+$geminiKey = Read-Host "Gemini API key" -AsSecureString
+$plain = [System.Net.NetworkCredential]::new("", $geminiKey).Password
+az containerapp secret set --name crossselliq --resource-group rg-crossselliq --secrets "gemini-api-key=$plain"
+az containerapp update --name crossselliq --resource-group rg-crossselliq --set-env-vars "GEMINI_API_KEY=secretref:gemini-api-key"
+Remove-Variable plain, geminiKey
+```
+
+`Read-Host -AsSecureString` keeps the key off the screen and out of the command history. `secretref:` makes the app read the value from the secret, so the key does not appear in the app's configuration. A deploy from GitHub Actions only changes the image, so the secret and the variable stay in place.
+
+Cost control for the assistant:
+
+- The key belongs to a Google AI Studio project without billing, so it uses only the free tier and cannot generate costs. When the free quota is used up, Gemini answers `429` and the assistant tells the user to try again later. Do not enable billing on that project.
+- The endpoint accepts at most 4 questions per minute for all users together (`429` above that), and at most 6 model calls per question, to stay within the free-tier limits.
+- Without the secret, the endpoint returns `503` and the rest of the app works as before.
 
 ## Costs and cost control
 
@@ -129,7 +150,8 @@ The project runs on an **Azure for Students** subscription: a student credit wit
 | Resource | What drives the cost | Cost control |
 |---|---|---|
 | Container App | vCPU-seconds and GiB-seconds while a replica runs, plus requests | `minReplicas: 0`: no replica runs while nobody uses the app. Small size: 0.5 vCPU and 1 GiB. `maxReplicas: 1` caps the cost under load |
-| Azure Files | stored data and transactions | One file of about 190 MB, share quota limited to 1 GB |
+| Azure Files | stored data and transactions | One file of about 670 MB, share quota limited to 1 GB |
+| Gemini API (assistant) | none: free tier, project without billing | Rate limit in the API, at most 6 model calls per question; above the free quota Gemini refuses instead of charging |
 | Log Analytics | ingested log data | One small app with little traffic produces little log data |
 | GitHub Container Registry | none | Free for public packages |
 | GitHub Actions | none | Free for public repositories |
