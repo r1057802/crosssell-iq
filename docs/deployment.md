@@ -137,6 +137,14 @@ Remove-Variable plain, geminiKey
 
 `Read-Host -AsSecureString` keeps the key off the screen and out of the command history. `secretref:` makes the app read the value from the secret, so the key does not appear in the app's configuration. A deploy from GitHub Actions only changes the image, so the secret and the variable stay in place.
 
+The Gemini model is a plain environment variable on the Container App, not a secret:
+
+```powershell
+az containerapp update --name crossselliq --resource-group rg-crossselliq --set-env-vars "Agent__Model=gemini-3.5-flash-lite"
+```
+
+Google no longer offers `gemini-2.5-flash` to new API keys; with that model the assistant answered `502`, and the Container App log showed the cause. `gemini-3.5-flash-lite` supports function calling and is also the default in the code, so the variable is not required. It is set in Azure because it allows switching to another model without a new deploy.
+
 Cost control for the assistant:
 
 - The key belongs to a Google AI Studio project without billing, so it uses only the free tier and cannot generate costs. When the free quota is used up, Gemini answers `429` and the assistant tells the user to try again later. Do not enable billing on that project.
