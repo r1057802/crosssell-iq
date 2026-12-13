@@ -13,7 +13,7 @@ Velden met *Zelf in te vullen* zijn nog open: de bestede uren en de reflectie sc
 | 16/10/2026 | Milestone 1: lokale baseline | Af op 10/10/2026 (PR #3) |
 | 13/11/2026 | Milestone 2: containerisatie en CI | Af op 12/11/2026 (PR #4 tot #10) |
 | 04/12/2026 | Milestone 3: cloud deployment en CI/CD | Af op 20/11/2026 (PR #11 tot #16) |
-| 18/12/2026 | Milestone 4: personalisatie en AI-agent | Gestart op 20/11/2026 (PR #17, uitbreiding van de baseline) |
+| 18/12/2026 | Milestone 4: personalisatie en AI-agent | Af op 11/12/2026 (PR #17 en #19 tot #22) |
 | Examenperiode | Eindpresentatie met live demo | |
 
 ### Overzicht: gepland tegenover werkelijk
@@ -23,7 +23,7 @@ Velden met *Zelf in te vullen* zijn nog open: de bestede uren en de reflectie sc
 | 1. Lokale baseline | 16/10 | 1, 2, 4 tot 8 en 10 oktober | 10/10, 6 dagen voor de deadline | *Zelf in te vullen* | *Zelf in te vullen* |
 | 2. Containerisatie en CI | 13/11 | 4, 7, 8 en 12 november | 12/11, 1 dag voor de deadline | *Zelf in te vullen* | *Zelf in te vullen* |
 | 3. Cloud en CI/CD | 04/12 | 19 en 20 november | 20/11, 14 dagen voor de deadline | *Zelf in te vullen* | *Zelf in te vullen* |
-| 4. Personalisatie en agent | 18/12 | gestart op 20 en 21 november | | *Zelf in te vullen* | |
+| 4. Personalisatie en agent | 18/12 | commits op 20 en 29 november en 11 december; ook gewerkt op 21 november en 4, 5 en 10 december | 11/12, 7 dagen voor de deadline | *Zelf in te vullen* | *Zelf in te vullen* |
 
 ## Milestone 1: lokale baseline
 
@@ -809,6 +809,223 @@ Milestone 4 plannen en het logboek bijwerken.
 
 **Tijd:** *Zelf in te vullen: gepland ... uur, werkelijk ... uur.*
 
+### Sessie 14: 29 november 2026
+
+**Gepland**
+Milestone 3 nakijken tegenover de criteria, en controleren of alles van de vorige sessies gepusht is.
+
+**Gedaan**
+- De criteria van Milestone 3 overlopen: de publieke URL, de automatische deploy bij een push naar `main` en de uitleg van de architectuur.
+- De outputs van `03_gold.ipynb` met de nieuwe tabel `gold.category_top_products` opgeslagen en gecommit.
+- Nagekeken of `API_TABLES` in `export_gold.py` nog klopte met de tabellen die de API leest, en uitgezocht waarom het exportbestand zonder primary keys en gesorteerd op de sleutel zoveel kleiner en sneller is.
+- De onderdelen van de deployment opnieuw doorgenomen: GHCR, OIDC met een federated credential, de managed identity en de Azure Files-share die als `/data` in de container hangt.
+
+| Tijd | Wat | Commit of PR |
+|---|---|---|
+| 17:21 | Notebook-outputs met top products | `d4c5a50` |
+
+**Tijd:** *Zelf in te vullen: gepland ... uur, werkelijk ... uur.*
+
+### Sessie 15: 4 en 5 december 2026
+
+**Gepland**
+Milestone 4 bouwen: een gepersonaliseerd model met technieken uit de AI-cursus, de vergelijking met de baseline en de AI-agent.
+
+**Gedaan**
+- Op 4 december gekozen welke cursustechnieken ik gebruik: logistische regressie (hoofdstuk 07), een beslisboom (hoofdstuk 06) en "samen gekocht" als feature (hoofdstuk 08). Bewust geen neuraal netwerk (zie Technische keuzes).
+- Op 5 december de eerste volledige versie gebouwd, nog voor de cross-sell-vraag (eerste aankoop in een nieuwe productgroep binnen 30 dagen):
+  - een nieuwe map `ml/` met training, evaluatie en scoring, los van `pipeline/`;
+  - gold-tabellen voor de targets, de trainingsdata en de aanbevelingen per klant;
+  - in de API een parameter `mode=personalized` naast de baseline, en `GET /api/model-evaluation`;
+  - op de webpagina een keuze tussen model en baseline, en een tabel met de testresultaten;
+  - een AI-assistent met functies op mijn eigen data.
+- Testresultaat van die eerste versie, op 46.035 klanten in de laatste 30 dagen van de data:
+
+| Maat | Baseline | Model |
+|---|---|---|
+| Productgroepen, precision@1 | 0,5438 | 0,5531 |
+| Productgroepen, recall@3 | 0,8307 | 0,8318 |
+| Productgroepen, recall@5 | 0,9546 | 0,9557 |
+
+- De assistent eerst gebouwd voor een betaalde LLM-API. Omdat die vooraf gekocht tegoed vraagt, overgestapt op de gratis versie van de Google Gemini API (REST `generateContent` met function calling).
+- De sleutel `GEMINI_API_KEY` komt uit een omgevingsvariabele of uit een lokaal `.env`-bestand dat in `.gitignore` staat. `.env.example` bevat alleen de naam.
+
+**Waar liep ik vast**
+- De eerste modelversies verloren van de baseline. Pas na drie aanpassingen won het model: trainen op de echte vraag ("welke groep, gegeven dat de klant iets nieuws koopt"), de seizoensgevoelige trendfeatures weglaten, en een seizoensfeature toevoegen (wat klanten een jaar eerder in dezelfde periode nieuw kochten).
+- Ook daarna bleef de winst klein. Met ongeveer 14 kandidaatgroepen per klant bevat een top 5 bijna altijd de juiste, ook bij de baseline (95,5%).
+- Ik had nog geen API-sleutel, dus de assistent kon ik die dag niet echt testen.
+
+**Technische keuzes**
+
+*Geen neuraal netwerk*
+- De data is een tabel met kenmerken per klant en item. Daarop zijn bomen en lineaire modellen even goed of beter, veel sneller, en ze draaien op mijn laptop.
+- De aanbevelingen moeten uitlegbaar zijn.
+
+*De agent krijgt alleen functies op mijn eigen API*
+- De agent mag geen scores of redenen verzinnen. Hij kan alleen gebruiken wat de functies teruggeven.
+
+*Gratis Gemini-versie*
+- Geen kosten en geen creditcard. Een Google AI Studio-project zonder betaalgegevens kan geen kosten maken: boven het gratis quotum weigert Gemini de vraag.
+
+**Tijd:** *Zelf in te vullen: gepland ... uur, werkelijk ... uur.*
+
+### Sessie 16: 10 december 2026
+
+**Gepland**
+Milestone 4 lokaal testen en beoordelen of het resultaat goed genoeg is.
+
+**Gedaan**
+- Vastgesteld dat de winst van het model op productgroepen te klein was om personalisatie overtuigend te tonen. De oorzaak was de vraag zelf: populariteit rangschikte bijna elke nieuwe aankoop al juist.
+- **Van productgroep naar producttype.** Het producttype (`product_type_name`, bijvoorbeeld Sneakers of Hoodie) wordt de categorie:
+  - dubbele namen samengevoegd, bijvoorbeeld "Earrings" in "Earring";
+  - alleen types met minstens 5.000 kopers zijn aanbeveelbaar: 73 types;
+  - een nieuwe gold-tabel `gold.article_categories` koppelt elk artikel aan zijn type;
+  - de hele medallion-pipeline opnieuw gecontroleerd: 16 bronze-, 17 silver- en 13 gold-controles slaagden.
+- Resultaat op producttypes, nog voor de cross-sell-vraag (64.024 klanten): precision@1 0,2269 tegenover 0,2314 en recall@5 0,4150 tegenover 0,4509. In de top 5 was de winst nu 3,6 procentpunt in plaats van 0,1.
+- **Een nieuwe vraag.** Ik heb de cross-sell-vraag vervangen door de vraag van de Kaggle-wedstrijd: welke producttypes en welke producten koopt een klant de komende 7 dagen?
+  - twee niveaus: de top 5 producttypes en de top 12 producten (`product_code`, alle kleuren van één item);
+  - herhaalaankopen tellen mee: een type of product dat de klant al kocht, mag opnieuw aanbevolen worden;
+  - de baseline wordt wat de meeste klanten kochten in de laatste 7 dagen. In gold kwamen de kolom `recent_buyers` en de tabel `gold.top_products` (de 12 populairste producten) erbij.
+- **Kandidaten voor producten.** Alle 47.000 producten voor elke klant scoren is te zwaar. Elke klant krijgt eerst ongeveer 77 kandidaten: zijn aankopen van de laatste 16 weken, de 50 populairste producten van de week, de 30 populairste in zijn leeftijdsgroep, en de 10 populairste in elk van zijn 3 favoriete types.
+- **Features per niveau**, alleen met data van vóór de referentiedatum:
+  - producttypes: hoe vaak en hoe recent de klant het type kocht, de populariteit en trend van de laatste week, het aandeel in dezelfde week een jaar eerder, "samen gekocht" en het profiel van de klant (afdelingen, leeftijd, prijsniveau);
+  - producten: hoe vaak en hoe recent de klant het product kocht, de populariteit (ook in de leeftijdsgroep), hoe nieuw het product is, en hoe vaak de klant het type van het product koopt.
+- **Gradient boosting toegevoegd** (`HistGradientBoostingClassifier`) naast logistische regressie, de beslisboom en hun ensemble.
+- **Walk-forward cross-validation** in plaats van één trainweek:
+  - 4 folds, elk getraind op 8 weken en gevalideerd op de week erna (19/08, 26/08, 02/09 en 09/09/2020);
+  - het model met de hoogste gemiddelde MAP@k wint: MAP@5 voor types, MAP@12 voor producten;
+  - het eindmodel traint op de 8 weken van 22/07 tot 09/09;
+  - de testweek van 16/09 dient alleen om te rapporteren.
+- De run duurde enkele uren. Gradient boosting won op beide niveaus. Resultaat op de testweek (31.485 klanten):
+
+| Maat | Baseline | Model (gradient boosting) | Winst (95%-bootstrapinterval) |
+|---|---|---|---|
+| Producttypes, precision@1 | 0,2940 | 0,3349 | +0,041 (+0,036 tot +0,045) |
+| Producttypes, recall@5 | 0,4620 | 0,5092 | +0,047 (+0,044 tot +0,050) |
+| Producttypes, MAP@5 | 0,3010 | 0,3362 | +0,035 (+0,033 tot +0,038) |
+| Producten, recall@12 | 0,0577 | 0,1141 | +0,056 (+0,054 tot +0,059) |
+| Producten, MAP@12 | 0,0181 | 0,0550 | +0,037 (+0,035 tot +0,039) |
+
+- Alle 1.360.868 klanten gescoord: 5 types en 12 producten per klant, met een score en een reden. Alle 9 modelcontroles slaagden.
+- De pipeline opnieuw gedraaid: 14 gold-controles slaagden. Een tweede run van de pipeline en van `ml/run_ml.py` veranderde niets.
+- De export voor Azure is 667 MB, onder het quotum van 1 GB. De API en de webpagina getest op dat bestand. 59 C#-tests slaagden.
+
+**Waar liep ik vast**
+- Met maar twee trainweken verloor het model op producttypes nog van de baseline (MAP@5 0,2986 tegenover 0,3010). Dat leidde tot de walk-forward validatie en gradient boosting.
+- Gradient boosting leerde met één trainweek te veel ruis. Ik heb het model sterker begrensd: maximaal 15 bladeren per boom, minstens 2.000 rijen per blad en 150 bomen.
+- De eerste walk-forward-run crashte bij het wegschrijven met een `ConversionException`. Pandas-categorieën worden in DuckDB een `ENUM` met alleen de waarden van de eerste week. Al het trainwerk was verloren, omdat het model pas na de tabellen werd opgeslagen. Nu worden die kolommen als `VARCHAR` weggeschreven, en het model wordt eerst opgeslagen.
+- De pc begon te swappen (10 tot 12 GB geheugen), vooral door de cache van DuckDB. Met `SET memory_limit = '3GB'` en een steekproef van 1/8 van de klanten in de train- en validatieweken bleef het rond 5 GB, en duurde een fold ongeveer 3 minuten in plaats van 10.
+- De ruwe uitkomsten van gradient boosting (0,003 tot 0,88) waren moeilijk uit te leggen op de pagina. De score in de app is nu een percentiel.
+
+**Technische keuzes**
+
+*De vraag van Kaggle in plaats van cross-sell*
+- Bij cross-sell kon een model weinig toevoegen aan populariteit. Bij "wat koopt de klant de komende 7 dagen" zijn de eigen geschiedenis en herhaalaankopen sterke persoonlijke signalen.
+- 7 dagen en een top 12 komen uit de H&M-wedstrijd. Daardoor is MAP@12 een bekende maat.
+
+*Walk-forward in plaats van gewone K-fold*
+- K-fold mengt de weken willekeurig. Het model zou dan trainen op weken na de week die het voorspelt, en dat is informatie uit de toekomst.
+- De testweek gebruik ik nooit om te kiezen. Anders zou het eindcijfer te optimistisch zijn.
+
+*Bootstrap*
+- De testklanten 1.000 keer opnieuw trekken, met teruglegging, laat zien of de winst toeval kan zijn. Alle intervallen liggen ruim boven nul.
+
+*Een steekproef op het gehashte klant-ID*
+- Het eerste teken van de hash bepaalt of een klant in de steekproef zit. Dat is willekeurig, maar bij elke run hetzelfde.
+
+*De score is een percentiel*
+- 0,98 betekent dat het model dit item hoger zet dan 98% van de kandidaten. Het is een rangschikkingsscore, geen kans op aankoop. De rangschikking zelf gebruikt nog altijd de ruwe uitkomst van het model.
+
+*Redenen*
+- De reden is de feature die bij de logistische regressie het meest bijdraagt, vergeleken met de andere kandidaten van dezelfde klant. Het is een benadering van waarom gradient boosting het item hoog zet.
+
+**Tijd:** *Zelf in te vullen: gepland ... uur, werkelijk ... uur.*
+
+### Sessie 17: 11 december 2026
+
+**Gepland**
+Het werk committen en live zetten.
+
+**Gedaan**
+- Het werk opgesplitst in twee branches:
+  - `feature/next-purchase-baseline`: alleen de nieuwe baseline (populairste types en producten van de laatste 7 dagen) in de pipeline, de API, de webpagina, de tests en de README;
+  - `feature/milestone-4`: daarbovenop het model, de gepersonaliseerde modus, de assistent en Docker.
+- Elke branch apart getest: 31 tests op de baseline-branch, 59 op de Milestone 4-branch. De baseline-API ook getest op een proefexport van 191 MB.
+- Het nieuwe gold-bestand (667 MB) naar Azure Files geüpload en de revisie herstart, nog vóór de eerste merge.
+- De Gemini-sleutel als secret `gemini-api-key` in de Container App gezet en via `GEMINI_API_KEY=secretref:gemini-api-key` aan de app gekoppeld. De sleutel staat niet in Git, niet in de image en niet als tekst in de configuratie.
+- Na de merge van PR #20 gaf de live assistent een `502`. In de logboeken van Azure stond dat Google `gemini-2.5-flash` niet meer aanbiedt aan nieuwe API-sleutels. Met mijn sleutel getest dat `gemini-3.5-flash-lite` werkt en function calling ondersteunt.
+- In Azure `Agent__Model=gemini-3.5-flash-lite` gezet, zodat de assistent meteen werkte, en daarna hetzelfde model als standaard in de code gezet.
+- Live gecontroleerd: `/health`, de gepersonaliseerde modus en de baseline (andere lijsten), de tabel met testresultaten (125 rijen), de foutcodes `400` en `404`, de juridische pagina's, en een vraag aan de assistent die de echte score en reden teruggaf.
+
+| Tijd | Wat | Commit of PR |
+|---|---|---|
+| 13:31 | Baseline op aankopen van de laatste 7 dagen | `ce9eda7` |
+| 13:31 | 7-dagenbaseline in de API en op de webpagina | `4813b24` |
+| 13:32 | Model voor producttypes en producten met walk-forward validatie | `7cc5786` |
+| 13:32 | Gepersonaliseerde modus en Gemini-assistent | `1488a04` |
+| 13:32 | Documentatie van model, testresultaten en assistent | `7f4496b` |
+| 13:59 | Merge van de baseline naar `main` | PR #19 |
+| 14:03 | Merge van Milestone 4 naar `main` | PR #20 |
+| 14:20 | `gemini-3.5-flash-lite` als standaardmodel | `4584b78`, PR #21 (14:22) |
+| 14:24 | Het nieuwe standaardmodel in de README | `1074667`, PR #22 (14:31) |
+
+**Waar liep ik vast**
+- Al het werk van Milestone 4 stond tot 11 december niet in Git. Het splitsen in twee branches vroeg daardoor een aparte baselineversie van bestanden waarin beide soorten wijzigingen door elkaar stonden.
+- De eerste poging om de secret te zetten mislukte: de sleutel werd niet geplakt in de verborgen prompt van `Read-Host`, waardoor de waarde leeg was.
+
+**Technische keuzes**
+
+*Twee PR's in plaats van één*
+- Elke merge naar `main` gaat meteen live. Met de baseline eerst kon ik die stap apart controleren voordat het model en de assistent volgden.
+
+*Eerst de database, dan de code*
+- De nieuwe code leest tabellen die in de oude clouddatabase niet bestonden. De oude code negeert extra tabellen, dus eerst uploaden en dan mergen werkt in beide richtingen.
+
+*Het model van de assistent is een instelling*
+- Omdat het model uit `Agent__Model` komt, kon ik het live vervangen zonder nieuwe deploy.
+
+**Tijd:** *Zelf in te vullen: gepland ... uur, werkelijk ... uur.*
+
+### Sessie 18: 13 december 2026
+
+**Gepland**
+Milestone 4 afronden in de documentatie.
+
+**Gedaan**
+- Dit logboek aangevuld voor Milestone 4.
+- In `docs/deployment.md` beschreven dat `Agent__Model` in Azure staat, en waarom.
+
+**Tijd:** *Zelf in te vullen: gepland ... uur, werkelijk ... uur.*
+
+### Afronding Milestone 4
+
+**Resultaat tegenover de criteria**
+
+| Criterium | Hoe ik het oploste |
+|---|---|
+| Aanbevelingen zijn aantoonbaar gepersonaliseerd | Een model per niveau (gradient boosting), gekozen met walk-forward validatie. Op een aparte testweek beter dan de baseline op elke maat, met een 95%-bootstrapinterval boven nul. Live krijgt elke klant een eigen lijst. |
+| De agent verfijnt aanbevelingen op basis van gebruikersinput | Een Gemini-assistent met vier functies op mijn eigen data: `get_customer_recommendations`, `filter_recommendations`, `explain_recommendation` en `get_model_evaluation`. Hij verzint geen scores en zegt het wanneer data ontbreekt. |
+| Baseline en gepersonaliseerd tonen | Een keuze tussen "Personalized model" en "Baseline" op de webpagina, en de tabel "Model versus baseline" met de testresultaten. |
+| Portfolio is grotendeels up-to-date | Dit logboek, de README (vraag, model, resultaten en beperkingen) en `docs/deployment.md`. |
+
+**Planning tegenover werkelijkheid**
+- Gepland: klaar voor de deadline van 18 december.
+- Werkelijk: live op 11 december, 7 dagen voor de deadline. De onderzoeksvraag veranderde onderweg twee keer: van productgroep naar producttype, en daarna van cross-sell naar de aankopen van de komende 7 dagen.
+
+**Beperkingen die ik zelf noem**
+- Bij ongeveer 95% van de klanten is de reden bij producttypes "Customers who buy the same product types often buy this one".
+- Bij meer dan 90% van de klanten staat Sweater of Trousers op plaats 1, omdat die het meest gekocht werden in de laatste weken van de data.
+- Ongeveer 22% van de gekochte producten zat in de testweek bij de kandidaten. Dat is het plafond voor de recall bij producten.
+- Het model is getraind op één momentopname. Bij nieuwe data moeten de pipeline en `ml/run_ml.py` opnieuw draaien.
+
+**Bewijs voor dit logboek**
+- *Zelf toe te voegen:* screenshots van de live site in beide modi, de tabel "Model versus baseline", een antwoord van de assistent met "Functions used", en de groene runs in Actions.
+
+**Tijd:** *Zelf in te vullen: gepland ... uur, werkelijk ... uur.*
+
+**Reflectie Milestone 4**
+*Zelf in te vullen: wat ging goed, wat niet, wat leerde ik, wat zou ik anders doen.*
+
 ## Leerpaden en certificaten
 
 Op 15/11/2026, als voorbereiding op Milestone 3, heb ik op Microsoft Learn de modules van de leerroute AZ-900 (Microsoft Azure Fundamentals) en een reeks begeleide Azure-projecten voltooid. Alle modules hebben de status "Geslaagd voor module-evaluatie". Het AZ-900-examen zelf heb ik niet afgelegd.
@@ -836,4 +1053,4 @@ Wat ik onderweg leerde, per milestone (de details staan in de sessies):
 | 1 | Medallion-architectuur, incrementeel en idempotent laden, `MERGE` (SCD1), DuckDB, ASP.NET Core met lagen, health checks, tests met een nep-repository, XSS en Content Security Policy |
 | 2 | Docker en multi-stage builds, `.dockerignore` als allowlist, containers zonder `root`, Docker Compose met `depends_on` en bind mounts, GitHub Actions, GitHub flow |
 | 3 | Azure Container Apps, Azure Files, regio- en abonnementsbeperkingen, managed identities en OIDC, GHCR, CI/CD in drie jobs, kostenbeheer met budgetten, HSTS achter een proxy, rulesets op GitHub |
-| 4 | Aanbevelingen op twee niveaus, productniveaus in de H&M-data, chronologische splits voor evaluatie, tool use voor een AI-agent |
+| 4 | Aanbevelingen op twee niveaus, productniveaus in de H&M-data, kandidaten genereren en rangschikken, logistische regressie, beslisbomen en gradient boosting, walk-forward cross-validation, precision@k, recall@k en MAP@k, bootstrap, function calling met de Gemini API, secrets in Azure Container Apps |
