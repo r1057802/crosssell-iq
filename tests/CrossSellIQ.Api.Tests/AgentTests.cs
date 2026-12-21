@@ -16,7 +16,7 @@ namespace CrossSellIQ.Api.Tests;
 
 /// <summary>
 /// Tests the agent's functions, the agent loop, and the endpoint's validation. The real Gemini API is never
-/// called: the loop tests use a fake Gemini that returns fixed answers, and the endpoint tests stop before the
+/// called: the agent tests use a fake Gemini that returns fixed answers, and the endpoint tests stop before the
 /// model is reached.
 /// </summary>
 public class AgentTests
@@ -128,6 +128,21 @@ public class AgentTests
     }
 
     [Fact]
+    public async Task Endpoint_OversizedJsonBody_Returns413BeforeCallingAgent()
+    {
+        // TestServer does not enforce RequestSizeLimit. Use Kestrel on a temporary port.
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            builder.UseSetting(AgentService.ApiKeySetting, ""));
+        factory.UseKestrel(0);
+        using var client = factory.CreateClient();
+        using var response = await client.PostAsJsonAsync("/api/agent", new { message = new string('a', 16_384) });
+
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(413, problem.RootElement.GetProperty("status").GetInt32());
+    }
+
+    [Fact]
     public async Task Endpoint_WithoutApiKey_Returns503()
     {
         using var client = CreateClient(apiKey: null);
@@ -190,46 +205,71 @@ public class AgentTests
         JsonSerializer.Serialize(new { candidates = new[] { new { content = new { role = "model", parts = new[] { part } } } } });
 
     [Fact]
-    public async Task Agent_RunsRequestedFunctionAndReturnsFinalAnswer()
+    public async Task Agent_UsesSelectedCustomerAndKeepsResultsLocal()
     {
-        var functionCall = ModelTurn(new
+        var customer = FakeRecommendationRepository.CustomerWithHistory;
+        var gemini = new FakeGemini((HttpStatusCode.OK, ModelTurn(new
         {
-            functionCall = new { name = AgentTools.FilterRecommendations, args = new { customer_id = FakeRecommendationRepository.CustomerWithHistory, categories = new[] { "Sneakers" } } },
-            thoughtSignature = "signature-1",
-        });
-        var gemini = new FakeGemini((HttpStatusCode.OK, functionCall), (HttpStatusCode.OK, ModelTurn(new { text = "Only Sneakers is left." })));
-
-        var reply = await CreateAgent(gemini).AskAsync("only shoes", FakeRecommendationRepository.CustomerWithHistory, default);
-
-        Assert.Equal("Only Sneakers is left.", reply.Reply);
-        Assert.Equal([AgentTools.FilterRecommendations], reply.ToolCalls.Select(call => call.Name));
-        Assert.Equal(2, gemini.Requests.Count);
-        Assert.All(gemini.Requests, request =>
-        {
-            Assert.Equal("test-key", request.ApiKey);
-            Assert.DoesNotContain("test-key", request.Uri.ToString());
-        });
-
-        // The second request sends the model's turn back with its signature, then the function result.
-        var contents = gemini.Requests[1].Body["contents"]!.AsArray();
-        Assert.Equal("signature-1", contents[1]!["parts"]![0]!["thoughtSignature"]!.GetValue<string>());
-        var functionResponse = contents[2]!["parts"]![0]!["functionResponse"]!;
-        Assert.Equal(AgentTools.FilterRecommendations, functionResponse["name"]!.GetValue<string>());
-        Assert.Contains("Sneakers", functionResponse["response"]!.ToJsonString());
-        Assert.DoesNotContain("Bikini top", functionResponse["response"]!.ToJsonString());
+            functionCall = new { name = AgentTools.FilterRecommendations, args = new
+                { customer_id = FakeRecommendationRepository.UnknownCustomer, categories = new[] { "Sneakers" } } }
+        })));
+        var reply = await CreateAgent(gemini).AskAsync($"only shoes {customer}", customer, default);
+        Assert.Contains("Sneakers", reply.Reply);
+        Assert.DoesNotContain("Bikini top", reply.Reply);
+        Assert.DoesNotContain("customer_id", Assert.Single(reply.ToolCalls).Input);
+        var request = Assert.Single(gemini.Requests);
+        Assert.Equal("test-key", request.ApiKey);
+        Assert.DoesNotContain("test-key", request.Uri.ToString());
+        Assert.DoesNotContain(customer, request.Body.ToJsonString());
     }
 
     [Fact]
-    public async Task Agent_PassesFunctionErrorsBackToTheModel()
+    public async Task Agent_ExplainsUsingServerData()
     {
-        var functionCall = ModelTurn(new { functionCall = new { name = AgentTools.GetRecommendations, args = new { customer_id = FakeRecommendationRepository.UnknownCustomer } } });
-        var gemini = new FakeGemini((HttpStatusCode.OK, functionCall), (HttpStatusCode.OK, ModelTurn(new { text = "That customer is unknown." })));
+        var call = ModelTurn(new { functionCall = new { name = AgentTools.ExplainRecommendation,
+            args = new { category = "Sweater", language = "nl" } } });
+        var reply = await CreateAgent(new FakeGemini((HttpStatusCode.OK, call)))
+            .AskAsync("Waarom?", FakeRecommendationRepository.CustomerWithHistory, default);
+        Assert.Contains("Sweater", reply.Reply);
+        Assert.Contains("#2", reply.Reply);
+        Assert.Contains("Eerder gekocht.", reply.Reply);
+    }
 
-        var reply = await CreateAgent(gemini).AskAsync("recommendations?", null, default);
+    [Fact]
+    public async Task Agent_IgnoresUnsupportedFreeText()
+    {
+        var gemini = new FakeGemini((HttpStatusCode.OK, ModelTurn(new { text = "Invented 99%" })));
+        var reply = await CreateAgent(gemini).AskAsync("what score?", null, default);
+        Assert.DoesNotContain("99%", reply.Reply);
+        Assert.Empty(reply.ToolCalls);
+    }
 
-        Assert.Equal("That customer is unknown.", reply.Reply);
-        var response = gemini.Requests[1].Body["contents"]![2]!["parts"]![0]!["functionResponse"]!["response"]!;
-        Assert.NotNull(response["error"]);
+    [Fact]
+    public async Task Agent_DoesNotLogProviderErrorBody()
+    {
+        var gemini = new FakeGemini((HttpStatusCode.BadRequest, "private provider message"));
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            CreateAgent(gemini).AskAsync("test", null, default));
+        Assert.DoesNotContain("private provider message", error.ToString());
+    }
+
+    [Fact]
+    public async Task Agent_ReportsMissingCustomerLocally()
+    {
+        var call = ModelTurn(new { functionCall = new { name = AgentTools.GetRecommendations } });
+        var gemini = new FakeGemini((HttpStatusCode.OK, call));
+        var reply = await CreateAgent(gemini).AskAsync("recommendations?", FakeRecommendationRepository.UnknownCustomer, default);
+        Assert.Equal("Unknown customer.", reply.Reply);
+        Assert.Single(gemini.Requests);
+    }
+
+    [Fact]
+    public async Task Endpoint_LimitsRepeatedRequests()
+    {
+        using var client = CreateClient(null);
+        for (var i = 0; i < 3; i++)
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.PostAsJsonAsync("/api/agent", new { message = "test" })).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await client.PostAsJsonAsync("/api/agent", new { message = "test" })).StatusCode);
     }
 
     [Fact]

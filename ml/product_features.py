@@ -69,7 +69,7 @@ def prepare_products(con, ref_date: date):
         CREATE OR REPLACE TEMP TABLE prod_cat AS
         SELECT a.product_code, min(ac.category) AS category, min(a.prod_name) AS product_name
         FROM silver.articles a
-        JOIN gold.article_categories ac USING (article_id)
+        JOIN reference_articles ac USING (article_id)
         GROUP BY a.product_code
         """
     )

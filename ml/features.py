@@ -98,11 +98,28 @@ def sample_filter(column: str, sample_prefixes: str | None) -> tuple[str, dict]:
     return f"list_contains($sample, left({column}, 1))", {"sample": list(sample_prefixes)}
 
 
+def prepare_categories(con, ref_date: date, min_buyers=5000):
+    """Gold is a superset: distinct buyer counts can only increase over time."""
+    con.execute("""
+        CREATE OR REPLACE TEMP TABLE cats AS
+        SELECT ac.category
+        FROM silver.transactions t
+        JOIN gold.article_categories ac USING (article_id)
+        WHERE t.transaction_date < $ref
+        GROUP BY ac.category
+        HAVING count(DISTINCT t.customer_id) >= $minimum
+    """, {"ref": ref_date, "minimum": min_buyers})
+    con.execute("""
+        CREATE OR REPLACE TEMP TABLE reference_articles AS
+        SELECT article_id, category FROM gold.article_categories JOIN cats USING (category)
+    """)
+
+
 def prepare_reference(con, ref_date: date, with_targets: bool):
     """Build the temporary tables for one reference date: purchase history per customer and type,
     customer and type statistics, co-occurrence, index-group profiles and, for past dates, the targets."""
     params = {"ref": ref_date}
-    con.execute("CREATE OR REPLACE TEMP TABLE cats AS SELECT category FROM gold.category_popularity")
+    prepare_categories(con, ref_date)
     con.execute(
         f"""
         CREATE OR REPLACE TEMP TABLE hist_types AS
@@ -113,7 +130,7 @@ def prepare_reference(con, ref_date: date, with_targets: bool):
             count(*) FILTER (WHERE t.transaction_date >= $ref::DATE - INTERVAL {RECENT_DAYS} DAY) AS n_recent,
             date_diff('day', max(t.transaction_date), $ref::DATE) AS days_since
         FROM silver.transactions t
-        JOIN gold.article_categories ac USING (article_id)
+        JOIN reference_articles ac USING (article_id)
         WHERE t.transaction_date < $ref
         GROUP BY t.customer_id, ac.category
         """,
@@ -125,7 +142,7 @@ def prepare_reference(con, ref_date: date, with_targets: bool):
         WITH prices AS (
             SELECT t.customer_id, avg(t.price) AS avg_price
             FROM silver.transactions t
-            JOIN gold.article_categories ac USING (article_id)
+            JOIN reference_articles ac USING (article_id)
             WHERE t.transaction_date < $ref
             GROUP BY t.customer_id
         ),
@@ -152,7 +169,7 @@ def prepare_reference(con, ref_date: date, with_targets: bool):
                 count(DISTINCT t.customer_id) FILTER (WHERE t.transaction_date >= $ref::DATE - INTERVAL 7 DAY) AS b7,
                 count(DISTINCT t.customer_id) FILTER (WHERE t.transaction_date < $ref::DATE - INTERVAL 7 DAY) AS b_prev
             FROM silver.transactions t
-            JOIN gold.article_categories ac USING (article_id)
+            JOIN reference_articles ac USING (article_id)
             WHERE t.transaction_date >= $ref::DATE - INTERVAL 14 DAY AND t.transaction_date < $ref
             GROUP BY ac.category
         ),
@@ -160,7 +177,7 @@ def prepare_reference(con, ref_date: date, with_targets: bool):
             -- 364 days is 52 weeks, so the same weekdays one year earlier.
             SELECT ac.category, count(*) AS n
             FROM silver.transactions t
-            JOIN gold.article_categories ac USING (article_id)
+            JOIN reference_articles ac USING (article_id)
             WHERE t.transaction_date >= $ref::DATE - INTERVAL 364 DAY
               AND t.transaction_date < $ref::DATE - INTERVAL 357 DAY
             GROUP BY ac.category
@@ -168,7 +185,7 @@ def prepare_reference(con, ref_date: date, with_targets: bool):
         recent AS (
             SELECT ac.category, avg(c.age) AS age, avg(t.price) AS price
             FROM silver.transactions t
-            JOIN gold.article_categories ac USING (article_id)
+            JOIN reference_articles ac USING (article_id)
             LEFT JOIN silver.customers c USING (customer_id)
             WHERE t.transaction_date >= $ref::DATE - INTERVAL {RECENT_DAYS} DAY AND t.transaction_date < $ref
             GROUP BY ac.category
@@ -234,7 +251,7 @@ def prepare_reference(con, ref_date: date, with_targets: bool):
         SELECT ac.category, {shares}
         FROM silver.transactions t
         JOIN silver.articles a USING (article_id)
-        JOIN gold.article_categories ac USING (article_id)
+        JOIN reference_articles ac USING (article_id)
         WHERE t.transaction_date >= $ref::DATE - INTERVAL 180 DAY AND t.transaction_date < $ref
         GROUP BY ac.category
         """,
@@ -248,7 +265,7 @@ def prepare_reference(con, ref_date: date, with_targets: bool):
             SELECT DISTINCT t.customer_id, a.product_code, ac.category
             FROM silver.transactions t
             JOIN silver.articles a USING (article_id)
-            JOIN gold.article_categories ac USING (article_id)
+            JOIN reference_articles ac USING (article_id)
             WHERE t.transaction_date >= $ref AND t.transaction_date < $ref::DATE + INTERVAL {TARGET_DAYS} DAY
               AND t.customer_id IN (SELECT customer_id FROM cust_feat)
             """,

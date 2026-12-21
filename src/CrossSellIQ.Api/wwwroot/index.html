@@ -4,186 +4,171 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>CrossSellIQ</title>
-    <meta name="description" content="Personalized predictions of the product types and products an H&amp;M customer is likely to buy in the next 7 days, compared with a popularity baseline.">
+    <meta name="description" content="Explore personalized seven-day purchase predictions for H&amp;M customers and compare the models with a popularity baseline.">
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="styles.css">
     <script src="app.js" defer></script>
 </head>
 <body>
-    <header class="site-header">
+    <a class="skip" href="#main">Skip to content</a>
+    <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+        <symbol id="chart" viewBox="0 0 24 24"><path d="M4 3v17h17M9 15v-4m5 4V5m5 10V8"/></symbol>
+        <symbol id="spark" viewBox="0 0 24 24"><path d="M10 4c1.2 6.4 2.6 7.8 9 9-6.4 1.2-7.8 2.6-9 9-1.2-6.4-2.6-7.8-9-9 6.4-1.2 7.8-2.6 9-9ZM19 2v6m-3-3h6"/></symbol>
+        <symbol id="user" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2Z"/></symbol>
+        <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+        <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4q0-2-2-2H5Q3 2 3 4v9q0 2 2 2h.5"/></symbol>
+        <symbol id="shuffle" viewBox="0 0 24 24"><path d="M3 6h2c5 0 9 12 14 12h2m-3-3 3 3-3 3M3 18h2q2.5 0 5-4m4-5q2.5-3 5-3h2m-3-3 3 3-3 3"/></symbol>
+        <symbol id="history" viewBox="0 0 24 24"><path d="M3 5v5h5M3 10a9 9 0 1 1 1 7m8-10v5l3 2"/></symbol>
+        <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.3"/></symbol>
+        <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    </svg>
+    <header class="topbar">
         <div class="container">
-            <p class="brand">CrossSellIQ</p>
-            <h1>What will this H&amp;M customer buy in the next 7 days?</h1>
-            <p class="lead">
-                Enter a customer ID to see the product types and the products the customer is most likely to buy in
-                the next 7 days, including items the customer bought before. The personalized model ranks them for
-                this customer; the baseline shows what most customers bought in the last 7 days, the same for everyone.
-            </p>
+            <a class="brand" href="#forecast"><img src="favicon.svg" alt="" width="34" height="34">CrossSell<span>IQ</span></a>
+            <nav aria-label="Main">
+                <a id="forecast-link" href="#forecast" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#grid"/></svg>Recommendations</a>
+                <a id="performance-link" href="#performance"><svg class="icon" aria-hidden="true"><use href="#chart"/></svg>Model performance</a>
+            </nav>
+            <button type="button" class="assistant-open" aria-haspopup="dialog">
+                <svg class="icon" aria-hidden="true"><use href="#spark"/></svg>Ask assistant
+            </button>
         </div>
     </header>
 
-    <main class="container">
-        <section class="panel" aria-labelledby="search-title">
-            <h2 id="search-title">Find recommendations</h2>
-            <form id="search-form" novalidate>
-                <div class="field">
-                    <label for="customer-id">Customer ID</label>
-                    <input id="customer-id" name="customerId" type="text" autocomplete="off" spellcheck="false"
-                           aria-describedby="customer-id-hint customer-id-error" required>
-                    <p id="customer-id-hint" class="hint">A 64-character hexadecimal hash from the H&amp;M dataset.</p>
-                    <p id="customer-id-error" class="field-error" hidden></p>
+    <main id="main" class="container" tabindex="-1">
+        <div id="forecast-view">
+            <section class="banner" aria-labelledby="headline">
+                <img src="collection.jpg" alt="" fetchpriority="high">
+                <div>
+                    <p class="eyebrow">H&amp;M <span></span> Fashion analytics</p>
+                    <h1 id="headline">Next purchase forecast</h1>
+                    <p>Explore what a customer is likely to buy in the next 7 days.</p>
                 </div>
-                <div class="form-row">
-                    <div class="field field-small">
-                        <label for="mode">Method</label>
-                        <select id="mode" name="mode">
-                            <option value="personalized" selected>Personalized model</option>
-                            <option value="baseline">Baseline (popularity)</option>
+            </section>
+
+            <div class="workspace">
+                <aside class="card customer" aria-labelledby="customer-title">
+                    <div class="row">
+                        <h2 id="customer-title"><svg class="icon" aria-hidden="true"><use href="#user"/></svg>Customer</h2>
+                        <button class="plain" id="shuffle-customer" type="button" disabled title="Choose a different example customer">
+                            <svg class="icon" aria-hidden="true"><use href="#shuffle"/></svg>Shuffle
+                        </button>
+                    </div>
+                    <form id="search-form" novalidate>
+                        <label for="examples">Example customer</label>
+                        <select id="examples" disabled>
+                            <option value="">Loading customers...</option>
+                        </select>
+                        <p id="examples-status" class="hint" role="status" hidden></p>
+                        <label for="customer-id">Customer ID</label>
+                        <div class="input-wrap">
+                            <input id="customer-id" name="customerId" type="text" autocomplete="off" spellcheck="false"
+                                   placeholder="Paste a customer ID" aria-describedby="id-hint customer-id-error" required>
+                            <button id="copy-id" class="icon-button" type="button" title="Copy customer ID" aria-label="Copy customer ID" disabled>
+                                <svg class="icon" aria-hidden="true"><use href="#copy"/></svg>
+                            </button>
+                        </div>
+                        <span id="id-hint" class="visually-hidden">Enter a 64-character hexadecimal hash from the H&amp;M dataset.</span>
+                        <p id="copy-status" role="status" class="hint" hidden></p>
+                        <p id="customer-id-error" class="error" role="alert" hidden></p>
+                        <button id="submit-button" type="submit" class="primary">
+                            Get recommendations<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg>
+                        </button>
+                    </form>
+                    <details class="history" id="history-section" hidden>
+                        <summary><svg class="icon" aria-hidden="true"><use href="#history"/></svg>Purchase history</summary>
+                        <p id="history-count" class="hint"></p>
+                        <ul id="result-purchased" class="tags"></ul>
+                        <button id="more-history" type="button" class="plain" aria-expanded="false" aria-controls="result-purchased" hidden>Show all</button>
+                    </details>
+                </aside>
+
+                <section id="results" class="card results" aria-labelledby="results-title">
+                    <div class="row results-head">
+                        <h2 id="results-title" tabindex="-1">Recommendations</h2>
+                        <div class="switch" role="group" aria-label="Prediction method">
+                            <button type="button" data-mode="personalized" aria-pressed="true">Personalized</button>
+                            <button type="button" data-mode="baseline" aria-pressed="false">Baseline</button>
+                        </div>
+                    </div>
+                    <div class="toolbar">
+                        <div class="tabs" role="group" aria-label="Recommendation level">
+                            <button type="button" data-level="category" aria-pressed="true">Product types <span id="type-count"></span></button>
+                            <button type="button" data-level="product" aria-pressed="false">Products <span id="product-count"></span></button>
+                        </div>
+                        <select id="limit" name="limit" aria-label="Number of product types">
+                            <option value="3">Top 3</option>
+                            <option value="5" selected>Top 5</option>
+                            <option value="10">Top 10</option>
+                            <option value="18">Top 18</option>
                         </select>
                     </div>
-                    <div class="field field-small">
-                        <label for="limit">Number of product types</label>
-                        <select id="limit" name="limit">
-                            <option value="3">3</option>
-                            <option value="5" selected>5</option>
-                            <option value="10">10</option>
-                            <option value="18">18</option>
-                        </select>
-                    </div>
-                    <button id="submit-button" type="submit" class="button">Get recommendations</button>
-                </div>
-            </form>
-        </section>
-
-        <section class="panel" aria-labelledby="examples-title">
-            <h2 id="examples-title">Example customers</h2>
-            <p class="hint">Real customers from the dataset with different purchase histories. Select one to load their recommendations.</p>
-            <p id="examples-status" class="status" role="status">Loading example customers...</p>
-            <ul id="examples-list" class="examples" hidden></ul>
-        </section>
-
-        <section class="panel" aria-labelledby="agent-title">
-            <h2 id="agent-title">Ask the assistant</h2>
-            <p class="hint">
-                Ask about the recommendations of the customer in the field above, for example "only sneakers and bags",
-                "only scores above 0.8", or "why is Sweater recommended?". The assistant only uses data from this
-                application and shows which functions it called. Questions are sent to the Google Gemini API, so do not
-                enter personal data.
-            </p>
-            <form id="agent-form" novalidate>
-                <div class="field">
-                    <label for="agent-message">Question</label>
-                    <textarea id="agent-message" name="message" rows="3" maxlength="1000"
-                              aria-describedby="agent-error"></textarea>
-                    <p id="agent-error" class="field-error" hidden></p>
-                </div>
-                <button id="agent-button" type="submit" class="button">Ask</button>
-            </form>
-            <p id="agent-status" class="status" role="status" hidden></p>
-            <div id="agent-result" hidden>
-                <p id="agent-reply" class="agent-reply"></p>
-                <p class="hint">Functions used: <span id="agent-tools"></span></p>
-            </div>
-        </section>
-
-        <section class="panel" aria-labelledby="evaluation-title">
-            <h2 id="evaluation-title">Model versus baseline</h2>
-            <p id="evaluation-intro" class="hint">
-                Both methods were tested on a week the models never saw: what customers who bought something in
-                the last 7 days of the data really bought. Recall@k is the share of the bought product types or
-                products that appear in the top k. MAP@k also rewards putting them high in the list.
-            </p>
-            <p id="evaluation-status" class="status" role="status">Loading the evaluation...</p>
-            <div class="table-wrapper" id="evaluation-wrapper" hidden>
-                <table id="evaluation-table">
-                    <caption class="visually-hidden">Test results of the personalized model and the popularity baseline</caption>
-                    <thead>
-                        <tr>
-                            <th scope="col">Measure</th>
-                            <th scope="col">Baseline</th>
-                            <th scope="col">Personalized</th>
-                        </tr>
-                    </thead>
-                    <tbody id="evaluation-rows"></tbody>
-                </table>
-            </div>
-        </section>
-
-        <section id="results" class="panel" aria-labelledby="results-title" aria-live="polite" hidden>
-            <h2 id="results-title" tabindex="-1">Recommendations</h2>
-            <p id="results-status" class="status" role="status" hidden></p>
-            <div id="results-error" class="alert" role="alert" hidden></div>
-
-            <div id="results-content" hidden>
-                <dl class="summary">
-                    <div>
-                        <dt>Customer</dt>
-                        <dd id="result-customer" class="mono"></dd>
-                    </div>
-                    <div>
-                        <dt>Product types bought before</dt>
-                        <dd><ul id="result-purchased" class="tags"></ul></dd>
-                    </div>
-                    <div>
-                        <dt>Method</dt>
-                        <dd id="result-mode"></dd>
-                    </div>
-                </dl>
-                <p id="result-message" class="notice" hidden></p>
-
-                <div class="table-wrapper">
-                    <table id="result-table">
-                        <caption>Product types</caption>
-                        <thead>
-                            <tr>
-                                <th scope="col">Rank</th>
-                                <th scope="col">Product type</th>
+                    <p id="results-status" class="empty" role="status">Select an example or enter a customer ID to see predictions.</p>
+                    <div id="results-error" class="alert" role="alert" hidden></div>
+                    <div id="results-content" hidden>
+                        <p id="result-message" class="notice" hidden></p>
+                        <p id="empty-level" class="empty" hidden>No recommendations available for this selection.</p>
+                        <table id="rankings">
+                            <caption class="visually-hidden" id="table-caption">Ranked recommendations</caption>
+                            <thead><tr>
+                                <th scope="col">#</th>
+                                <th scope="col" id="item-heading">Product type</th>
                                 <th scope="col">Score</th>
                                 <th scope="col">Reason</th>
-                            </tr>
-                        </thead>
-                        <tbody id="result-rows"></tbody>
-                    </table>
-                </div>
+                                <th scope="col" class="more"><span class="visually-hidden">Details</span></th>
+                            </tr></thead>
+                            <tbody id="result-rows"></tbody>
+                        </table>
+                        <div class="score-note">
+                            <svg class="icon" aria-hidden="true"><use href="#info"/></svg>
+                            <p id="score-hint"></p>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </div>
 
-                <div class="table-wrapper">
-                    <table id="product-table">
-                        <caption>Products</caption>
-                        <thead>
-                            <tr>
-                                <th scope="col">Rank</th>
-                                <th scope="col">Product</th>
-                                <th scope="col">Score</th>
-                                <th scope="col">Reason</th>
-                            </tr>
-                        </thead>
-                        <tbody id="product-rows"></tbody>
+        <section id="performance-view" aria-labelledby="evaluation-title" hidden>
+            <p class="eyebrow">H&amp;M <span></span> Model evaluation</p>
+            <h1 id="evaluation-title">Model performance</h1>
+            <p class="lead">Compare personalized rankings with the previous week’s bestsellers on a held-out test week.</p>
+            <p id="evaluation-status" class="status" role="status">Loading test results...</p>
+            <div id="evaluation-wrapper" hidden>
+                <div class="chart-grid" id="charts"></div>
+                <div class="card measures">
+                    <h2>All measures</h2>
+                    <table>
+                        <caption class="visually-hidden">Test results for the baseline and selected models</caption>
+                        <thead><tr><th scope="col">Measure</th><th scope="col">Baseline</th><th scope="col">Personalized</th></tr></thead>
+                        <tbody id="evaluation-rows"></tbody>
                     </table>
                 </div>
-                <p id="score-hint-personalized" class="hint">
-                    Score (personalized): how high the model ranks this product type or product for this customer,
-                    compared with the candidates of all customers (0 to 1). It is a ranking score, not a purchase
-                    probability.
-                </p>
-                <p id="score-hint-baseline" class="hint" hidden>
-                    Score (baseline): the number of customers who bought the product type or product in the last 7
-                    days, divided by the number of buyers of the most bought one (0 to 1). It shows popularity and is
-                    not a purchase probability.
-                </p>
-                <p class="hint">
-                    A product includes all its colours. The products under a product type are the most bought products
-                    of that type in the last 7 days; their score is relative to the top product of that type.
-                </p>
+                <p class="hint">Precision measures the share of recommendations bought. Recall measures the share of purchases found.
+                    MAP rewards placing correct predictions higher. All three are averaged over buyers in the test week.</p>
             </div>
         </section>
     </main>
 
+    <dialog id="assistant" aria-labelledby="agent-title">
+        <div class="row">
+            <h2 id="agent-title"><svg class="icon" aria-hidden="true"><use href="#spark"/></svg>Recommendation assistant</h2>
+            <button type="button" class="icon-button" id="close-assistant" aria-label="Close assistant"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
+        </div>
+        <p id="agent-context" class="hint"></p>
+        <div id="conversation" role="log" aria-label="Questions and answers"></div>
+        <form id="agent-form" novalidate>
+            <div class="suggestions" id="suggestions"></div>
+            <label for="agent-message">Your question</label>
+            <textarea id="agent-message" rows="3" maxlength="1000" placeholder="Ask about a prediction or filter the results..." aria-describedby="agent-error" autofocus></textarea>
+            <p id="agent-error" class="error" role="alert" hidden></p>
+            <button id="agent-button" type="submit" class="primary">Ask assistant<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button>
+            <p class="hint">Google Gemini interprets each question separately. We keep the selected ID and results out of the prompt. Leave out personal data.</p>
+        </form>
+    </dialog>
     <footer class="site-footer">
         <div class="container">
-            <p>
-                Data: H&amp;M Personalized Fashion Recommendations (Kaggle), transactions from September 2018 to
-                September 2020. School project for Cloud &amp; Ops, Thomas More.
-            </p>
+            <p>H&amp;M Personalized Fashion Recommendations · Kaggle · Sep 2018 to Sep 2020<br>Cloud &amp; Ops · Thomas More</p>
             <nav aria-label="Legal">
                 <ul class="footer-links">
                     <li><a href="privacy.html">Privacy Policy</a></li>

@@ -332,6 +332,7 @@ def main(full_refresh=False):
                         WHEN MATCHED THEN UPDATE BY NAME
                         WHEN NOT MATCHED THEN INSERT BY NAME
                     """)
+                con.execute("CREATE OR REPLACE TABLE gold.ml_run (run_id VARCHAR, completed BOOLEAN)")
                 con.execute("DELETE FROM gold.source_log")
                 con.execute("""
                     INSERT INTO gold.source_log (file_name, table_name, silver_processed_at, row_count)

@@ -23,9 +23,10 @@ public sealed class RecommendationsController(RecommendationService service) : C
         string customerId,
         [FromQuery] int limit = RecommendationService.DefaultLimit,
         [FromQuery] string mode = RecommendationService.BaselineMode,
+        [FromQuery] bool requirePrediction = false,
         CancellationToken cancellationToken = default)
     {
-        var result = await service.GetRecommendationsAsync(customerId, limit, mode, cancellationToken);
+        var result = await service.GetRecommendationsAsync(customerId, limit, mode, requirePrediction, cancellationToken);
 
         return result.Status switch
         {
@@ -46,11 +47,15 @@ public sealed class RecommendationsController(RecommendationService service) : C
                 statusCode: StatusCodes.Status404NotFound,
                 title: "Customer not found",
                 detail: "No customer with this ID exists in the dataset."),
+            RecommendationStatus.PredictionUnavailable => Problem(
+                statusCode: StatusCodes.Status404NotFound,
+                title: "Prediction unavailable",
+                detail: "This customer has no complete personal ranking. Choose another customer."),
             _ => throw new InvalidOperationException($"Unhandled recommendation status {result.Status}."),
         };
     }
 
-    /// <summary>Real customers with varied purchase histories, for the demo page.</summary>
+    /// <summary>Example customers with personalized predictions for both product types and products.</summary>
     [HttpGet("example-customers")]
     [ProducesResponseType<IReadOnlyList<ExampleCustomer>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]

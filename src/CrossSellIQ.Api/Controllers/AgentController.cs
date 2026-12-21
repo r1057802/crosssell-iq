@@ -15,9 +15,11 @@ public sealed class AgentController(AgentService agent, ILogger<AgentController>
 
     /// <summary>Ask the AI agent a question about a customer's recommendations, for example "only accessories".</summary>
     [HttpPost]
+    [RequestSizeLimit(16384)]
     [EnableRateLimiting(RateLimitPolicy)]
     [ProducesResponseType<AgentReply>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status413PayloadTooLarge)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status502BadGateway)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
@@ -67,7 +69,8 @@ public sealed class AgentController(AgentService agent, ILogger<AgentController>
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             // Details stay in the server log; the client gets a generic message.
-            logger.LogError(exception, "The agent request failed.");
+            logger.LogError("Agent request failed ({ErrorType}, HTTP {Status}).",
+                exception.GetType().Name, (exception as HttpRequestException)?.StatusCode);
             return Problem(
                 statusCode: StatusCodes.Status502BadGateway,
                 title: "Agent unavailable",

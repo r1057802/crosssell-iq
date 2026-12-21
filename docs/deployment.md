@@ -66,8 +66,8 @@ The deployed image never contains data. The container reads the database from th
 
 | Job | Runs on | What it does |
 |---|---|---|
-| `build-and-test` | every branch | Restores, builds, and tests the .NET solution, then builds both Docker images |
-| `publish-image` | `main`, or a manual run | Builds the API image and pushes it to GHCR with two tags: the commit SHA and `latest` |
+| `build-and-test` | every branch | Runs Python tests and a package audit, tests the .NET solution and builds both Docker images |
+| `publish-image` | `main` only, including manual runs | Builds the API image and pushes it to GHCR with two tags: the commit SHA and `latest` |
 | `deploy` | `main` only | Logs in to Azure with OIDC, sets the Container App to the image of this commit, and waits until `/health` returns `200` |
 
 On a feature branch only `build-and-test` runs, so a pull request shows whether the change builds and passes the tests without changing production.
@@ -148,7 +148,7 @@ Google no longer offers `gemini-2.5-flash` to new API keys; with that model the 
 Cost control for the assistant:
 
 - The key belongs to a Google AI Studio project without billing, so it uses only the free tier and cannot generate costs. When the free quota is used up, Gemini answers `429` and the assistant tells the user to try again later. Do not enable billing on that project.
-- The endpoint accepts at most 4 questions per minute for all users together (`429` above that), and at most 6 model calls per question, to stay within the free-tier limits.
+- The endpoint allows 3 requests per direct peer and 4 per instance per minute by default. Azure ingress may share one peer address across visitors. Each accepted question uses one Gemini request. Function results and the selected customer ID stay local.
 - Without the secret, the endpoint returns `503` and the rest of the app works as before.
 
 ## Costs and cost control
@@ -159,7 +159,7 @@ The project runs on an **Azure for Students** subscription: a student credit wit
 |---|---|---|
 | Container App | vCPU-seconds and GiB-seconds while a replica runs, plus requests | `minReplicas: 0`: no replica runs while nobody uses the app. Small size: 0.5 vCPU and 1 GiB. `maxReplicas: 1` caps the cost under load |
 | Azure Files | stored data and transactions | One file of about 670 MB, share quota limited to 1 GB |
-| Gemini API (assistant) | none: free tier, project without billing | Rate limit in the API, at most 6 model calls per question; above the free quota Gemini refuses instead of charging |
+| Gemini API (assistant) | none: free tier, project without billing | Rate limit in the API, one model call per question; above the free quota Gemini refuses instead of charging |
 | Log Analytics | ingested log data | One small app with little traffic produces little log data |
 | GitHub Container Registry | none | Free for public packages |
 | GitHub Actions | none | Free for public repositories |
@@ -304,5 +304,5 @@ This deletes every Azure resource of the project, including the stored database.
 | `ExpressEnvironmentResourceNotSupported` when adding storage | The environment was created in Express mode. Delete it and create it again with `--environment-mode WorkloadProfiles`. |
 | `AADSTS700213: No matching federated identity record found` in the `deploy` job | The federated credential subject does not match what GitHub sends. Copy the subject claim from the job log and update the credential with `az identity federated-credential update`. |
 | `deploy` fails at the health check | The new version does not start or cannot read the database. Run `az containerapp logs show --name crossselliq --resource-group rg-crossselliq --tail 50` and roll back if needed. |
-| `/health` returns `Unhealthy` in the cloud | The file is missing on the share or the name does not match `Database__Path`. Check with `az storage file list --account-name stcrossselliq1057 --share-name gold-data --output table`. |
+| `/health` returns `Unhealthy` in the cloud | Check the nine Gold tables and the selected test metrics at both levels. Verify the file exists on the share and matches `Database__Path`. Check with `az storage file list --account-name stcrossselliq1057 --share-name gold-data --output table`. |
 | The first request is slow | Cold start after scaling to zero. See Cold start. |

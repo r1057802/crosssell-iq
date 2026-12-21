@@ -46,8 +46,9 @@
                 and does not write them to its own logs.
             </p>
             <p>
-                When you ask the assistant a question, the API sends your question, the selected customer ID, and the
-                recommendation data it looks up to the Google Gemini API, which writes the answer. The application
+                The API sends your question to Google Gemini to choose a function and filters. It masks 64-character
+                hexadecimal IDs in the question. The selected customer ID and function results stay on the server.
+                The application
                 does not store your question. Do not enter personal data in the question field.
             </p>
 
@@ -80,7 +81,7 @@
             <ul>
                 <li>Microsoft Azure: hosting of the application and its database, and the technical logs.</li>
                 <li>GitHub: source code and the container image of the application. GitHub does not receive the data you enter on this website.</li>
-                <li>Google (Gemini API, free tier): writes the assistant's answers. It receives only the questions sent to the assistant and the data described above.</li>
+                <li>Google (Gemini API, free tier): interprets questions as described above.</li>
             </ul>
 
             <h2>Where the data is processed</h2>

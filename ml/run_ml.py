@@ -19,7 +19,9 @@ import score  # noqa: E402
 import train  # noqa: E402
 from features import source_signature  # noqa: E402
 
-MODEL_TABLES = ("model_recommendations", "model_product_recommendations", "model_evaluation")
+MODEL_TABLES = ("model_recommendations", "model_product_recommendations", "model_evaluation",
+                "model_significance", "purchase_targets", "category_training_dataset",
+                "product_training_dataset", "ml_run")
 
 
 def up_to_date() -> bool:
@@ -31,7 +33,11 @@ def up_to_date() -> bool:
             "SELECT table_name FROM information_schema.tables WHERE table_schema = 'gold'").fetchall()}
         if not set(MODEL_TABLES) <= existing:
             return False
-        return joblib.load(train.MODEL_PATH).get("source_signature") == source_signature(con)
+        run = con.execute("SELECT run_id FROM gold.ml_run WHERE completed").fetchone()
+        if not run:
+            return False
+        bundle = joblib.load(train.MODEL_PATH)
+        return bundle.get("run_id") == run[0] and bundle.get("source_signature") == source_signature(con)
     finally:
         con.close()
 
