@@ -92,6 +92,10 @@ def main():
         target_catalog = con.execute("SELECT current_database()").fetchone()[0]
 
         source_tables = gold_tables(con, "source")
+        if "ml_run" not in source_tables or not con.execute(
+            "SELECT 1 FROM source.gold.ml_run WHERE completed LIMIT 1"
+        ).fetchone():
+            raise RuntimeError("No completed model run for this Gold snapshot. Run python ml/run_ml.py first.")
         missing = [name for name in API_TABLES if name not in source_tables]
         if missing:
             raise RuntimeError(f"Missing gold tables: {missing}. Run python pipeline/run_pipeline.py first.")
@@ -132,7 +136,8 @@ def main():
     con.close()
 
     # Replace the old file only after every check passed, so a half-written file is never left behind.
-    remove_database_file(TARGET_PATH)
+    if TARGET_PATH.with_name(TARGET_PATH.name + ".wal").exists():
+        raise RuntimeError("The export has a pending DuckDB write log. Close the writer and recover it before exporting.")
     os.replace(TEMP_PATH, TARGET_PATH)
     size_mb = TARGET_PATH.stat().st_size / 1_000_000
     print(f"Exported: {TARGET_PATH} ({size_mb:.1f} MB)")

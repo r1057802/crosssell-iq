@@ -105,13 +105,15 @@ All 14 Gold checks passed.
 
 The pipeline is incremental: a second run processes nothing new and changes nothing.
 
-Then train, evaluate, and score the personalized model (about 6 minutes):
+Then train, evaluate, and score the personalized model:
 
 ```powershell
 .venv\Scripts\python.exe ml\run_ml.py
 ```
 
-It prints the validation and test results of the baseline and the models for both levels, and ends with nine `OK` checks on `gold.model_recommendations` and `gold.model_product_recommendations`. A second run prints `Model is up to date with the Silver data: nothing to do.`; use `--force` to train again. The steps can also run on their own: `ml\train.py` (train and evaluate) and `ml\score.py` (score every customer).
+It prints the validation and test results of the baseline and the models for both levels, and ends with eleven `OK` checks on `gold.model_recommendations` and `gold.model_product_recommendations`. The local table `gold.ml_run` records a unique run ID shared with the model file. Refreshing Gold or starting training invalidates the run. Scoring checks both recommendation tables inside the transaction that marks the run complete. After an interruption, repeat `python ml/run_ml.py`. The export rejects incomplete runs. Existing databases without a run ID require one retraining before export.
+
+A second successful run prints `Model is up to date with the Silver data: nothing to do.`; use `--force` to train again. The steps can also run on their own: `ml\train.py` (train and evaluate) and `ml\score.py` (score every customer).
 
 | Command | Purpose |
 |---|---|
@@ -144,14 +146,20 @@ Then open:
 - Web page: http://localhost:5168/
 - Health check: http://localhost:5168/health (shows `Healthy`)
 
-On the web page, choose **Personalized model** or **Baseline**, then select one of the example customers, or paste a customer ID and select **Get recommendations**. The section **Model versus baseline** shows the test results. Stop the API with `Ctrl+C`.
+The page opens with an example customer who has personal rankings for both product types and products. Choose a different example, select **Shuffle**, or paste a customer ID and select **Get recommendations**. The page checks both rankings for pasted IDs too. Switch between **Personalized** and **Baseline** to compare the same customer. Expand a row for details. The clothing icons and banner are illustrations. Scores describe rank or popularity.
 
-To use the AI assistant locally, create a free API key in [Google AI Studio](https://aistudio.google.com/apikey) and set it before starting the API (see Configuration):
+Open **Model performance** for the test results or **Ask assistant** for questions about the selected customer. Each question is independent. Selecting another customer clears the conversation. Stop the API with `Ctrl+C`.
+
+To use the assistant locally, put your [Google AI Studio](https://aistudio.google.com/apikey) key in the ignored `.env` file as `GEMINI_API_KEY`. For a direct .NET launch, load that setting into the current PowerShell session before starting the API.
 
 ```powershell
-$env:GEMINI_API_KEY = "<your key>"
+$entry = Get-Content -LiteralPath .env | Where-Object { $_ -match '^\s*GEMINI_API_KEY\s*=' } | Select-Object -First 1
+if (!$entry) { throw 'Set GEMINI_API_KEY in .env first.' }
+$env:GEMINI_API_KEY = ($entry -split '=', 2)[1].Trim().Trim('"').Trim("'")
 dotnet run --project src/CrossSellIQ.Api --launch-profile http
 ```
+
+For a live check, ask the assistant to show only personalized recommendations with a score of at least 0.99. Compare the returned names and scores with both tabs for the same customer. The automated tests use simulated Gemini responses.
 
 ### Run the local stack with Docker Compose
 
@@ -171,8 +179,8 @@ Every push runs `.github/workflows/ci.yml` on GitHub Actions:
 
 | Job | Runs on | What it does |
 |---|---|---|
-| `build-and-test` | every branch | Restores, builds, and tests the .NET solution, then builds both Docker images |
-| `publish-image` | `main` | Pushes the API image to GitHub Container Registry, tagged with the commit SHA |
+| `build-and-test` | every branch | Runs Python tests and a package audit, tests the .NET solution and builds both Docker images |
+| `publish-image` | `main` | Pushes the API image to GitHub Container Registry, tagged with the commit SHA and `latest` |
 | `deploy` | `main` | Logs in to Azure with OIDC (no password), deploys the new image, and checks `/health` |
 
 Each job only starts when the previous one succeeded. The tests use a fake repository and the Docker builds exclude `data`, so the workflow needs no Kaggle CSV files. Details are in [docs/deployment.md](docs/deployment.md).
@@ -181,9 +189,12 @@ Each job only starts when the previous one succeeded. The tests use a fake repos
 
 ```powershell
 dotnet test
+.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"
 ```
 
-The tests use an in-memory fake repository instead of the database, so they also run without the data (for example in CI). They check that:
+Python tests cover incremental ingestion, snapshot replacement, historical eligibility, chronological splits, ranking metrics and recovery after failed scoring. They use synthetic inputs in temporary databases.
+
+The .NET tests use a fake repository and temporary DuckDB files for readiness checks. They check that:
 
 - a valid customer gets recommendations;
 - an unknown customer returns `404`, and invalid input returns `400`;
@@ -193,8 +204,9 @@ The tests use an in-memory fake repository instead of the database, so they also
 - personalized mode follows the models' ranking for product types and products, and falls back to the baseline when the model has no result;
 - an unknown `mode` returns `400`;
 - the assistant's functions filter and explain only real data, and return errors for unknown customers, missing arguments, and unknown functions;
-- the assistant runs the function the model asks for, sends the result back (with the model's thought signature), passes function errors to the model, and handles a blocked prompt and the Gemini rate limit;
-- the assistant endpoint returns `503` without an API key and `400` for an empty or too long message (these tests never call the real Gemini API: the loop tests use a fake Gemini with fixed answers);
+- the assistant executes allowed functions locally, ignores unsupported model text and handles blocked prompts and rate limits;
+- the assistant endpoint returns `503` without an API key and `400` for an empty or too long message. A Kestrel test checks that request bodies over 16 KiB return `413`.
+- the example list and manual lookup in the web page require both personal rankings. Direct API callers can still use the baseline fallback.
 - an unavailable database returns `503` without internal details.
 
 ## API
@@ -210,6 +222,7 @@ Recommendations for one customer.
 | `customerId` | path | 64-character hexadecimal hash; surrounding spaces and uppercase letters are accepted |
 | `limit` | query, optional | Number of product types, 1 to 20, default 5. The personalized model stores at most 5 product types per customer. The product list always has up to 12 products. |
 | `mode` | query, optional | `baseline` (default) or `personalized`. The response field `mode` says which method was used: when the model has no result for a customer, the baseline is returned with a `message`. |
+| `requirePrediction` | query, optional | Defaults to `false`. The web page sets this to `true` in both modes to require personalized results at both levels. |
 
 Example: `GET /api/recommendations/00000dbacae5abe5e23885899a1fa44253a17956c6d1c3d25f88aa139fdfc657?limit=2&mode=personalized`
 
@@ -265,14 +278,15 @@ The example is shortened: the API returns up to five top products per product ty
 | Situation | Status | Response |
 |---|---|---|
 | Customer found | `200` | Product types and products, highest score first |
-| Customer has no purchases in a recommendable product type | `200` | The baseline, with a `message` |
+| Customer has no purchases in a recommendable product type and `requirePrediction=false` | `200` | The baseline, with a `message` |
+| Either personal ranking is missing and `requirePrediction=true` | `404` | Prediction unavailable |
 | Customer ID is empty or not a 64-character hash, `limit` is out of range, or `mode` is unknown | `400` | Problem details |
 | Customer ID is valid but not in the dataset | `404` | Problem details |
 | Database unavailable | `503` | Problem details; the cause is only written to the server log |
 
 ### `GET /api/example-customers`
 
-Twelve real customers from `gold.example_customers` with different purchase histories (0, 1, 2 to 3, and 4 or more product types), used by the web page for demos.
+Returns the examples in `gold.example_customers` that also occur in both personal ranking tables. The local export of 21 December 2026 has 9 eligible examples out of 12. The list is empty if either model table is missing or the local run is incomplete.
 
 ```json
 [
@@ -286,19 +300,20 @@ The validation and test results of the baseline and the models, from `gold.model
 
 ### `POST /api/agent`
 
-Ask the AI assistant a question about a customer's recommendations. Body: `{ "message": "only sneakers and bags", "customerId": "<64-character hash>" }` (`customerId` optional). The response contains the `reply` and the `toolCalls` the assistant made.
+Ask the AI assistant a question about a customer's recommendations. Body: `{ "message": "only sneakers and bags", "customerId": "<64-character hash>" }` (`customerId` required for customer functions, optional for evaluation). The response contains the `reply` and the `toolCalls` the assistant made.
 
 | Situation | Status |
 |---|---|
 | Answer | `200` |
 | Empty message, more than 1000 characters, or invalid customer ID | `400` |
-| More than 4 questions per minute (for all users together), or the Gemini free-tier limit is reached | `429` |
+| Entire request body exceeds 16,384 bytes, including JSON formatting | `413` |
+| Over 3 requests per minute per direct peer, over 4 in total per instance, or provider quota exceeded | `429` |
 | The AI service failed | `502`; details only in the server log |
 | No `GEMINI_API_KEY` configured | `503` |
 
 ### `GET /health`
 
-Returns `Healthy` (`200`) when the API runs and the Gold tables can be read, otherwise `Unhealthy` (`503`).
+Returns `Healthy` (`200`) when all nine API tables contain data and both selected test results exist (category at 5 and product at 12). An incomplete local ML run or missing data returns `Unhealthy` (`503`).
 
 ## The question and the baseline
 
@@ -322,7 +337,9 @@ A product is a `product_code`: all colours of one item count as one product. Cus
 
 ## The personalized model
 
-There is one model per level (`ml/`): one ranks the 73 product types for every customer, the other ranks candidate products.
+There is one model per level (`ml/`): one ranks the eligible product types for every customer, the other ranks candidate products.
+
+**Historical eligibility.** Each reference date uses types with at least 5,000 distinct buyers strictly before that date. The full Gold mapping is a superset because distinct buyer counts only increase. The filtered mapping applies to features, candidates and targets at both levels. The first training week (2020-06-24) has 69 types and scoring (2020-09-23) has 73. Customer and article attributes come from a single snapshot, so historical attribute changes cannot be reconstructed.
 
 **Candidates (products only).** Scoring all 47,000 products for every customer is too large, so every customer first gets about 77 candidates (`ml/product_features.py`): the products the customer bought in the last 16 weeks, the 50 most bought products of the last 7 days, the 30 most bought in the customer's age group, and the 10 most bought in each of the customer's 3 favourite types. In the test week, about 22% of the purchased products were among the candidates. A purchase outside the candidates can never be recommended and counts as missed in the evaluation, so this is the ceiling for recall.
 
@@ -351,23 +368,25 @@ There is one model per level (`ml/`): one ranks the 73 product types for every c
 - recall@k: share of the customer's purchases that are in the top k (for products, divided by all purchased products, also those outside the candidates);
 - MAP@k: like recall, but hits higher in the list count more (MAP@12 is the metric of the H&M Kaggle competition).
 
-**Test results** (test week 2020-09-16, 31,485 customers who bought something that week; the cross-validation chose gradient boosting on both levels):
+**Local run of 21 December 2026.** The corrected eligibility rule counts buyers before each reference date. Cross-validation selected gradient boosting at both levels. The test covered 31,485 customers who purchased during 16–22 September 2020.
 
 | Measure | Baseline | Personalized (gradient boosting) | Gain (95% bootstrap interval) |
 |---|---|---|---|
-| Product types, precision@1 | 0.2940 | 0.3349 | +0.041 (+0.036 to +0.045) |
-| Product types, recall@5 | 0.4620 | 0.5092 | +0.047 (+0.044 to +0.050) |
-| Product types, MAP@5 | 0.3010 | 0.3362 | +0.035 (+0.033 to +0.038) |
-| Products, recall@12 | 0.0577 | 0.1141 | +0.056 (+0.054 to +0.059) |
-| Products, MAP@12 | 0.0181 | 0.0550 | +0.037 (+0.035 to +0.039) |
+| Product types, precision@1 | 0.2940 | 0.3343 | +0.0403 (+0.0355 to +0.0449) |
+| Product types, recall@5 | 0.4620 | 0.5077 | +0.0458 (+0.0430 to +0.0487) |
+| Product types, MAP@5 | 0.3010 | 0.3353 | +0.0343 (+0.0321 to +0.0364) |
+| Products, recall@12 | 0.0577 | 0.1138 | +0.0560 (+0.0531 to +0.0589) |
+| Products, MAP@12 | 0.0181 | 0.0550 | +0.0369 (+0.0352 to +0.0387) |
 
-The model beats the baseline on every measure, and on all four validation weeks as well (mean MAP@5 0.3160 against 0.2840 for product types, mean MAP@12 0.0515 against 0.0186 for products). The bootstrap draws the test customers 1,000 times with replacement; every interval is far above zero, so the gain is not an accident of which customers were in the test week. The gain is largest for products (about three times the baseline's MAP@12): popularity cannot know what one customer bought before, while repeat purchases and favourite types are strong signals. All results are in `gold.model_evaluation` and `gold.model_significance`.
+Gradient boosting beat popularity on MAP in all four validation weeks. Mean MAP@5 for product types was 0.3183 versus 0.2840. Mean MAP@12 for products was 0.0518 versus 0.0186. On the test week, product MAP@12 was about three times the baseline, while the top 12 still covered only 11.38% of purchases on average.
+
+The intervals use 1,000 paired bootstrap samples of the test customers. Gains use unrounded scores. Precision@1 equals MAP@1, so they share the same interval. The local tables `gold.model_evaluation` and `gold.model_significance` contain the measurements. The export includes only the former.
 
 The absolute values are low, as for every recommendation task with thousands of items. They are not directly comparable with the Kaggle leaderboard: the competition predicted the exact article (colour included), while this project predicts the product, and it evaluates on customers with purchase history.
 
 **Scores and reasons.** The items are ranked by the chosen model's output. The personalized `score` is the percentile of that output among all candidate rows of the last validation week (0 to 1; 0.95 means higher than 95% of the candidates): a ranking score, **not** a purchase probability. The `reason` is the feature that adds most to the logistic regression score compared with the customer's other candidates, so it explains the ranking in plain words; it is an approximation of why the boosting model ranks the item high.
 
-**Limitations.** The reasons for product types are not varied: for about 95% of the customers the top reason is "Customers who buy the same product types often buy this one", because co-purchases add the most to the logistic regression score. The product reasons are more varied (mostly the age group and favourite types). Recommendations are also similar between customers: Sweater and Trousers are the top product type for over 90% of the customers, because they were bought most in the last weeks of the data. The model is trained once on a static snapshot; new transactions would require running the pipeline and `ml/run_ml.py` again.
+**Limitations.** Of the 1,360,868 customers with predictions, 92.5% had Sweater or Trousers in first place. For 90.4%, the first product type had the same explanation about similar customers. For individual products, the most common explanations were age-group popularity and repeat purchases. The model uses a static snapshot. New transactions require running the pipeline and `ml/run_ml.py` again.
 
 ## Configuration
 
@@ -384,7 +403,7 @@ The API stops at startup when the path is empty. When the file is missing or loc
 
 The Docker image sets `Database__Path=/data/crossselliq.duckdb`. In Azure, the Container App overrides it with `/data/crossselliq_gold.duckdb`, the gold-only copy on the mounted file share.
 
-The only secret is the optional `GEMINI_API_KEY` for the AI assistant. The assistant uses the free tier of the Google Gemini API: no credit card, but a limited number of requests per minute and per day (see the rate limits in Google AI Studio). Questions, the selected customer ID, and the function results are sent to Google. Without it, `POST /api/agent` returns `503` and everything else works. Set it as an environment variable, or for Docker Compose in a local `.env` file (copy `.env.example`; `.env` is in `.gitignore`). In Azure it is a secret of the Container App (see [docs/deployment.md](docs/deployment.md)). Optional settings: `Agent__Model` (default `gemini-3.5-flash-lite`, must support function calling; `gemini-2.5-flash` is no longer available for new API keys), `Agent__MaxRounds` (default 6) and `Agent__RequestsPerMinute` (default 4, because one question can take several model calls and the free tier allows only a few per minute).
+The only secret is the optional `GEMINI_API_KEY` for the AI assistant. The assistant uses the free tier of the Google Gemini API: no credit card, but a limited number of requests per minute and per day (see the rate limits in Google AI Studio). Gemini receives the question with 64-character hexadecimal IDs masked. It selects up to three functions in one request. The API binds the selected customer locally and formats responses from tool results. The server sends neither that selection nor tool results to Google. English and Dutch labels are supported, with source reasons in English. A question may still be misinterpreted. Avoid personal information in free text. Without it, `POST /api/agent` returns `503` and everything else works. Set it as an environment variable, or for Docker Compose in a local `.env` file (copy `.env.example`; `.env` is in `.gitignore`). In Azure it is a secret of the Container App (see [docs/deployment.md](docs/deployment.md)). Optional settings: `Agent__Model` (default `gemini-3.5-flash-lite`, must support function calling; `gemini-2.5-flash` is no longer available for new API keys), `Agent__PeerRequestsPerMinute` (default 3) and `Agent__RequestsPerMinute` (default 4 per instance). A proxy can share its peer limit across multiple visitors. The app does not trust arbitrary forwarding headers.
 
 The deployment uses three GitHub repository secrets that identify the Azure identity, directory, and subscription; none of them is a password.
 
@@ -415,7 +434,7 @@ crosssell-iq/
 | Problem | Cause and fix |
 |---|---|
 | `IO Error: Cannot open file "...crossselliq.duckdb"` (the file is used by another process) when running the pipeline | Another process has the database open, usually a notebook kernel or the DuckDB UI. Close it and run the pipeline again. |
-| `/health` shows `Unhealthy` | The database does not exist yet (run step 3) or the path is wrong (see Configuration). The API console shows the cause. |
+| `/health` shows `Unhealthy` | Check the configured path, run the pipeline and complete `python ml/run_ml.py` (step 3). The API console shows the cause. |
 | `No raw file found for: [...]` | A CSV file is missing in `data/raw` (see step 2). |
 | `kaggle` returns `403 Forbidden` | Accept the competition rules on the Kaggle website first. |
 | Personalized mode always shows the baseline | The model tables do not exist yet: run `ml\run_ml.py` (and, for Azure, export and upload the database again). |

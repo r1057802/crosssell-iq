@@ -20,6 +20,7 @@ Run from the project root after the pipeline: python ml/train.py
 import sys
 import time
 from pathlib import Path
+from uuid import uuid4
 
 import duckdb
 import joblib
@@ -218,6 +219,8 @@ def main():
         refs = reference_dates(last_transaction_date(con))
         print(f"Validation weeks: {', '.join(str(f['valid']) for f in refs['folds'])}; test week: {refs['test']}")
 
+        # Invalidate even a forced rerun on unchanged data before replacing any artifacts.
+        con.execute("CREATE OR REPLACE TABLE gold.ml_run (run_id VARCHAR, completed BOOLEAN)")
         weeks = build_weeks(con, refs)
         bundles, evaluation, significance = {}, [], []
         for level in LEVELS:
@@ -226,11 +229,13 @@ def main():
             significance += level_significance
 
         # The models are saved first, so a problem while writing the tables does not lose the training.
+        bundles["run_id"] = uuid4().hex
         bundles["source_signature"] = source_signature(con)  # the Silver data these models were trained on
         MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
         joblib.dump(bundles, MODEL_PATH)
         print(f"Models saved: {MODEL_PATH}")
         write_tables(con, weeks, refs, evaluation, significance)
+        con.execute("INSERT INTO gold.ml_run VALUES (?, false)", [bundles["run_id"]])
         print("Gold tables written: purchase_targets, category_training_dataset, product_training_dataset, "
               "model_evaluation, model_significance")
     finally:

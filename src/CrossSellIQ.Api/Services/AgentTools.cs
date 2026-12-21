@@ -58,6 +58,8 @@ public sealed class AgentTools(RecommendationService service)
             ? list.EnumerateArray().Select(c => c.GetString() ?? "").Where(c => c.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase)
             : null;
         var minScore = input.TryGetProperty("min_score", out var min) && min.ValueKind == JsonValueKind.Number ? min.GetDouble() : (double?)null;
+        if (minScore is < 0 or > 1)
+            return Error("The minimum score must be between 0 and 1.");
         var maxResults = OptionalInt(input, "max_results");
 
         IEnumerable<Recommendation> filtered = response!.Recommendations;
@@ -115,7 +117,7 @@ public sealed class AgentTools(RecommendationService service)
             return Ok(new
             {
                 customerId,
-                productCode,
+                productCode = model?.ProductCode ?? popular?.ProductCode,
                 personalized = model is null ? null : new { model.Rank, model.Name, model.Type, model.Score, model.Reason, mode = personalized!.Mode },
                 baseline = popular is null ? null : new { popular.Rank, popularityScore = popular.Score },
                 note = model is null ? "This product is not in the customer's personalized top products." : null,
@@ -131,7 +133,7 @@ public sealed class AgentTools(RecommendationService service)
         return Ok(new
         {
             customerId,
-            category,
+            category = Find(personalized)?.Category ?? Find(baseline)?.Category,
             boughtBefore = personalized!.PurchasedCategories.Contains(category!, StringComparer.OrdinalIgnoreCase),
             personalized = Find(personalized) is { } found
                 ? new { rank = Rank(personalized), found.Score, found.Reason, mode = personalized.Mode }
@@ -153,7 +155,8 @@ public sealed class AgentTools(RecommendationService service)
         string customerId, string? mode, int limit, CancellationToken cancellationToken)
     {
         var result = await service.GetRecommendationsAsync(
-            customerId, Math.Clamp(limit, 1, RecommendationService.MaxLimit), mode ?? RecommendationService.PersonalizedMode, cancellationToken);
+            customerId, Math.Clamp(limit, 1, RecommendationService.MaxLimit), mode ?? RecommendationService.PersonalizedMode,
+            cancellationToken: cancellationToken);
         return result.Status switch
         {
             RecommendationStatus.Success => (result.Response, null),

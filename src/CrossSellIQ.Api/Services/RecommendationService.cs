@@ -11,6 +11,7 @@ public enum RecommendationStatus
     InvalidLimit,
     InvalidMode,
     CustomerNotFound,
+    PredictionUnavailable,
 }
 
 public sealed record RecommendationResult(RecommendationStatus Status, RecommendationResponse? Response = null);
@@ -59,7 +60,8 @@ public sealed partial class RecommendationService(IRecommendationRepository repo
     }
 
     public async Task<RecommendationResult> GetRecommendationsAsync(
-        string? customerId, int limit = DefaultLimit, string mode = BaselineMode, CancellationToken cancellationToken = default)
+        string? customerId, int limit = DefaultLimit, string mode = BaselineMode,
+        bool requirePrediction = false, CancellationToken cancellationToken = default)
     {
         var normalizedId = NormalizeCustomerId(customerId);
         if (normalizedId is null)
@@ -84,12 +86,18 @@ public sealed partial class RecommendationService(IRecommendationRepository repo
         var productsByCategory = (await repository.GetTopProductsAsync(cancellationToken))
             .ToLookup(product => product.Category, StringComparer.Ordinal);
 
-        if (normalizedMode == PersonalizedMode)
+        if (normalizedMode == PersonalizedMode || requirePrediction)
         {
             var modelCategories = await repository.GetModelRecommendationsAsync(normalizedId, cancellationToken);
-            if (modelCategories.Count > 0)
+            var modelProducts = modelCategories.Count > 0
+                ? await repository.GetModelProductRecommendationsAsync(normalizedId, cancellationToken)
+                : [];
+            if (requirePrediction && modelProducts.Count == 0)
             {
-                var modelProducts = await repository.GetModelProductRecommendationsAsync(normalizedId, cancellationToken);
+                return new RecommendationResult(RecommendationStatus.PredictionUnavailable);
+            }
+            if (normalizedMode == PersonalizedMode && modelCategories.Count > 0)
+            {
                 var products = modelProducts.Count > 0
                     ? modelProducts.OrderBy(p => p.Rank)
                         .Select(p => new RecommendedProduct(

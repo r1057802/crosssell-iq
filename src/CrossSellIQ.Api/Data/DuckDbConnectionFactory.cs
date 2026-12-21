@@ -20,6 +20,20 @@ public sealed class DuckDbConnectionFactory
 
     public string DatabasePath { get; }
 
+    internal static async Task<bool> ModelReadyAsync(DuckDBConnection connection, CancellationToken token)
+    {
+        // The small cloud export is validated before publication and omits local training metadata.
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT EXISTS (SELECT 1 FROM information_schema.tables
+                           WHERE table_schema = 'gold' AND table_name = 'ml_run')
+            """;
+        if (!Convert.ToBoolean(await command.ExecuteScalarAsync(token))) return true;
+
+        command.CommandText = "SELECT EXISTS (SELECT 1 FROM gold.ml_run WHERE completed)";
+        return Convert.ToBoolean(await command.ExecuteScalarAsync(token));
+    }
+
     public async Task<DuckDBConnection> OpenConnectionAsync(CancellationToken cancellationToken = default)
     {
         var connection = new DuckDBConnection(_connectionString);

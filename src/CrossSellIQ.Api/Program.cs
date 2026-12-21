@@ -26,19 +26,25 @@ builder.Services.AddHttpClient<AgentService>(client =>
     client.Timeout = TimeSpan.FromSeconds(60);
 });
 
-// The Gemini free tier allows only a few model calls per minute and one question can take several calls, so
-// the endpoint is limited for all callers together. One shared limit is used because the client IP is not
-// reliable behind the Azure ingress without a trusted-proxy configuration.
+// Limit each direct peer before consuming the shared Gemini quota. Never trust raw forwarding headers.
 builder.Services.AddRateLimiter(limiter =>
 {
     limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    limiter.AddFixedWindowLimiter(AgentController.RateLimitPolicy, window =>
+    var quota = builder.Configuration.GetValue("Agent:RequestsPerMinute", 4);
+    var perPeer = builder.Configuration.GetValue("Agent:PeerRequestsPerMinute", 3);
+    static FixedWindowRateLimiterOptions Window(int limit) => new()
     {
-        window.PermitLimit = builder.Configuration.GetValue("Agent:RequestsPerMinute", 4);
-        window.Window = TimeSpan.FromMinutes(1);
-        window.QueueLimit = 0;
-        window.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-    });
+        PermitLimit = limit,
+        Window = TimeSpan.FromMinutes(1),
+        QueueLimit = 0
+    };
+    limiter.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+        context.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName == AgentController.RateLimitPolicy
+            ? RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => Window(perPeer))
+            : RateLimitPartition.GetNoLimiter("public"));
+    limiter.AddPolicy(AgentController.RateLimitPolicy, _ =>
+        RateLimitPartition.GetFixedWindowLimiter("gemini", _ => Window(quota)));
 });
 
 builder.Services.AddControllers();
@@ -51,7 +57,13 @@ builder.Services.AddHealthChecks()
 var app = builder.Build();
 
 // Unexpected errors return a generic problem response without stack traces, also in Development.
-app.UseExceptionHandler();
+app.UseExceptionHandler(new ExceptionHandlerOptions
+{
+    // Kestrel rejects oversized bodies while reading JSON, before the controller runs.
+    StatusCodeSelector = error => error is BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge }
+        ? StatusCodes.Status413PayloadTooLarge
+        : StatusCodes.Status500InternalServerError
+});
 app.UseStatusCodePages();
 
 app.Use(async (context, next) =>

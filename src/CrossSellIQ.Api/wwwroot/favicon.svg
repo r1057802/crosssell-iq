@@ -1,1 +1,3 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#1f5f8b"/><text x="16" y="22" font-family="Arial, sans-serif" font-size="16" font-weight="700" text-anchor="middle" fill="#ffffff">CS</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" fill="#134bf3">
+  <path d="M1 11 18 2l17 9-17 9zM1 18l4.8-2.55L18 22l12.2-6.55L35 18l-17 9zM1 25l4.8-2.55L18 29l12.2-6.55L35 25l-17 9z"/>
+</svg>

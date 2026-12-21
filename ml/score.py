@@ -22,7 +22,7 @@ import joblib
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from evaluation import top_k  # noqa: E402
-from features import feature_frame, last_transaction_date, prepare_reference, reference_dates  # noqa: E402
+from features import source_signature, feature_frame, last_transaction_date, prepare_reference, reference_dates  # noqa: E402
 from model import display_scores, model_scores, reasons  # noqa: E402
 from product_features import prepare_products, product_frame  # noqa: E402
 
@@ -65,7 +65,7 @@ def score_customers(con, bundles):
                 lambda chunk: product_frame(con, "score", prefixes=chunk), "product_code", TOP_PRODUCTS, "prod_recs")
 
 
-def write_tables(con):
+def write_tables(con, bundles):
     con.begin()
     try:
         con.execute(
@@ -83,6 +83,8 @@ def write_tables(con):
             ORDER BY r.customer_id, r.recommendation_rank
             """
         )
+        check(con, bundles)
+        con.execute("UPDATE gold.ml_run SET completed = true WHERE run_id = ?", [bundles["run_id"]])
         con.commit()
     except Exception:
         con.rollback()
@@ -99,6 +101,7 @@ def check(con, bundles):
     checks = {}
     for table, k, level in (("model_recommendations", TOP_CATEGORIES, "category"),
                             ("model_product_recommendations", TOP_PRODUCTS, "product")):
+        checks[f"{table}: recommendations exist"] = scalar(f"SELECT EXISTS (SELECT 1 FROM gold.{table})")
         checks[f"{table}: at most {k} rows per customer, ranks 1..n without gaps"] = scalar(
             f"""SELECT count(*) FROM (
                   SELECT customer_id, count(*) AS n, max(recommendation_rank) AS m, count(DISTINCT recommendation_rank) AS d
@@ -109,7 +112,7 @@ def check(con, bundles):
             and scalar(f"SELECT count(*) FROM gold.{table} ANTI JOIN gold.category_popularity USING (category)") == 0)
         checks[f"{table}: scores in [0, 1] and known reasons"] = scalar(
             f"""SELECT count(*) FROM gold.{table}
-                WHERE score < 0 OR score > 1 OR reason NOT IN ({known(level)})""") == 0
+                WHERE score IS NULL OR reason IS NULL OR score < 0 OR score > 1 OR reason NOT IN ({known(level)})""") == 0
         checks[f"{table}: scores sorted by rank"] = scalar(
             f"""SELECT count(*) FROM (
                   SELECT score, lag(score) OVER (PARTITION BY customer_id ORDER BY recommendation_rank) AS previous
@@ -134,18 +137,19 @@ def main():
         # DuckDB keeps up to 80% of the RAM as cache by default; the models need that memory. Larger queries
         # spill to disk instead.
         con.execute("SET memory_limit = '3GB'")
+        run = con.execute("SELECT run_id FROM gold.ml_run").fetchone()
+        if not run or run[0] != bundles.get("run_id") or source_signature(con) != bundles.get("source_signature"):
+            raise RuntimeError("Training data or model changed. Run python ml/run_ml.py --force.")
         score_date = reference_dates(last_transaction_date(con))["score"]
         print(f"Score date: {score_date}, models: product types {bundles['category']['chosen']}, "
               f"products {bundles['product']['chosen']}")
         prepare_reference(con, score_date, with_targets=False)
         prepare_products(con, score_date)
         score_customers(con, bundles)
-        write_tables(con)
+        write_tables(con, bundles)
         for table in ("model_recommendations", "model_product_recommendations"):
             customers, rows = con.execute(f"SELECT count(DISTINCT customer_id), count(*) FROM gold.{table}").fetchone()
             print(f"gold.{table}: {customers:,} customers, {rows:,} rows")
-        print("Checks")
-        check(con, bundles)
     finally:
         con.close()
 

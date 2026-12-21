@@ -100,9 +100,10 @@ public sealed class DuckDbRecommendationRepository(DuckDbConnectionFactory conne
 
     // The model tables come from ml/score.py and ml/train.py, which run after the pipeline. When they do not
     // exist yet, the API behaves as if the model has no result, so the baseline keeps working.
-    private static async Task<bool> GoldTableExistsAsync(DuckDBConnection connection, string table, CancellationToken cancellationToken)
+    private static async Task<bool> ModelTableReadyAsync(DuckDBConnection connection, string table, CancellationToken cancellationToken)
     {
         await using var command = connection.CreateCommand();
+        if (!await DuckDbConnectionFactory.ModelReadyAsync(connection, cancellationToken)) return false;
         command.CommandText = "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'gold' AND table_name = $table";
         command.Parameters.Add(new DuckDBParameter("table", table));
         return Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken)) > 0;
@@ -111,7 +112,7 @@ public sealed class DuckDbRecommendationRepository(DuckDbConnectionFactory conne
     public async Task<IReadOnlyList<ModelRecommendation>> GetModelRecommendationsAsync(string customerId, CancellationToken cancellationToken = default)
     {
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken);
-        if (!await GoldTableExistsAsync(connection, "model_recommendations", cancellationToken))
+        if (!await ModelTableReadyAsync(connection, "model_recommendations", cancellationToken))
         {
             return [];
         }
@@ -138,7 +139,7 @@ public sealed class DuckDbRecommendationRepository(DuckDbConnectionFactory conne
         string customerId, CancellationToken cancellationToken = default)
     {
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken);
-        if (!await GoldTableExistsAsync(connection, "model_product_recommendations", cancellationToken))
+        if (!await ModelTableReadyAsync(connection, "model_product_recommendations", cancellationToken))
         {
             return [];
         }
@@ -164,7 +165,7 @@ public sealed class DuckDbRecommendationRepository(DuckDbConnectionFactory conne
     public async Task<IReadOnlyList<ModelEvaluation>> GetModelEvaluationAsync(CancellationToken cancellationToken = default)
     {
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken);
-        if (!await GoldTableExistsAsync(connection, "model_evaluation", cancellationToken))
+        if (!await ModelTableReadyAsync(connection, "model_evaluation", cancellationToken))
         {
             return [];
         }
@@ -198,11 +199,20 @@ public sealed class DuckDbRecommendationRepository(DuckDbConnectionFactory conne
     public async Task<IReadOnlyList<ExampleCustomer>> GetExampleCustomersAsync(CancellationToken cancellationToken = default)
     {
         await using var connection = await connectionFactory.OpenConnectionAsync(cancellationToken);
+        if (!await ModelTableReadyAsync(connection, "model_recommendations", cancellationToken)
+            || !await ModelTableReadyAsync(connection, "model_product_recommendations", cancellationToken))
+        {
+            return [];
+        }
+
+        // A semi join keeps one row per example even when both rankings contain many items.
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT customer_id, purchased_category_count
-            FROM gold.example_customers
-            ORDER BY purchased_category_count, customer_id
+            SELECT e.customer_id, e.purchased_category_count
+            FROM gold.example_customers e
+            SEMI JOIN gold.model_recommendations USING (customer_id)
+            SEMI JOIN gold.model_product_recommendations USING (customer_id)
+            ORDER BY e.purchased_category_count, e.customer_id
             """;
 
         var customers = new List<ExampleCustomer>();
