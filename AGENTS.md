@@ -29,9 +29,11 @@ Keep both files identical apart from this section: when one changes, update the 
 
 CrossSellIQ is an individual school project for Cloud & Ops, combined with the Artificial Intelligence course.
 
-The goal is to recommend which new product category an existing H&M customer is likely to buy for the first time within the next 30 days, and to show those recommendations through an API, a web interface, and later an AI agent.
+The goal is to predict which product types and which products an existing H&M customer is likely to buy in the next 7 days, and to show those recommendations through an API, a web interface, and an AI agent. Decided on 2026-12-10: this next-purchase question replaced the earlier cross-sell question (first purchase in a new category within 30 days).
 
-Key definition: a "new category" is a product category the customer has never bought before the reference date. A cross-sell event is the first purchase in such a category within 30 days after the reference date.
+Key definition: a purchase event is any purchase of a recommendable product type or product (`product_code`, all colours of one item) in the 7 days from the reference date on. Repeat purchases count: a type or product the customer bought before can be recommended again.
+
+Recommendations have two levels: the top 5 product types and the top 12 products (12 as in the H&M Kaggle competition, MAP@12). Both levels are personalized by a model and compared with their popularity baseline (what most customers bought in the last 7 days). The product model ranks a candidate list per customer (recent purchases, popular products, popular in the age group, popular in the customer's favourite types); purchases outside the candidates count as missed in the evaluation.
 
 The official assignment is `docs/Cloud&Ops_INTRO.pdf`. Check it when requirements are unclear.
 
@@ -48,7 +50,7 @@ The official assignment is `docs/Cloud&Ops_INTRO.pdf`. Check it when requirement
 
 ```
 crosssell-iq/
-├── backend/            # C# / ASP.NET Core API, web page in wwwroot
+├── src/                # C# / ASP.NET Core API (CrossSellIQ.Api), web page in its wwwroot folder
 ├── data/               # data only, never code (not in Git)
 │   ├── raw/            # landing zone: original Kaggle CSV files
 │   └── crossselliq.duckdb
@@ -69,7 +71,7 @@ crosssell-iq/
 
 - Python runs in `.venv`. Pin versions in `requirements.txt`.
 - Run all scripts from the project root, for example `python pipeline/run_pipeline.py`.
-- The Git branch is `main`. From Milestone 3 onward, a push to `main` deploys automatically, so `main` must always work and larger changes go through feature branches.
+- The deployment branch is `main`. A push to `main` deploys automatically, so `main` must always work and larger changes go through feature branches.
 
 ### Data source
 
@@ -87,7 +89,7 @@ Key data facts:
 
 - `customer_id` is a 64-character hexadecimal hash, not a short number. Validate it as such.
 - `article_id` has a leading zero and must always be stored as text.
-- The product category used for recommendations is `product_group_name`, unless I decide otherwise.
+- The recommendation category is the product type (`product_type_name`, for example Sneakers or Hoodie), decided on 2026-12-10 because `product_group_name` was too coarse (popularity alone ranked almost every group correctly). Only types with at least 5,000 distinct buyers are recommendable, and duplicate type names are merged (for example "Earrings" into "Earring"). `gold.article_categories` maps every article to its recommendation category; the API keeps the column name `category`.
 
 Handling large data:
 
@@ -102,7 +104,7 @@ Handling large data:
 | raw | `data/raw/` | Original files as delivered. Never modify. |
 | bronze | schema `bronze` | Data loaded into DuckDB, content unchanged: all columns, all read as `VARCHAR` (`all_varchar`), plus `_source_file` and `_loaded_at`. |
 | silver | schema `silver` | Cleaned data: correct types, only needed columns, documented cleaning rules. |
-| gold | schema `gold` | Ready-to-use tables for the API and later the model. |
+| gold | schema `gold` | Ready-to-use tables for the API and model. |
 
 Gold tables for Milestone 1 (baseline only):
 
@@ -110,7 +112,11 @@ Gold tables for Milestone 1 (baseline only):
 - `gold.customer_categories`: per customer the categories already bought.
 - `gold.example_customers`: a small set of real customers with varied purchase histories, for the demo.
 
-Gold tables for Milestone 4 (not before): `gold.cross_sell_events`, `gold.cross_sell_targets`, `gold.training_dataset`, `gold.scoring_dataset`, `gold.model_recommendations`.
+Baseline extension, added on 2026-11-20 (step 2 of the recommendation):
+
+- `gold.category_top_products`: per recommendable category the five products (`product_code`, all colours of one item) with the most distinct buyers in the last 7 days of the data, with a product score between 0 and 1 relative to the top product in that category. Key: (`category`, `product_code`). Since 2026-12-10 `gold.category_popularity.popularity_score` also uses the buyers of the last 7 days (`recent_buyers`), and `gold.top_products` holds the 12 most bought products of the last 7 days (the product baseline).
+
+Gold tables for Milestone 4, written by `ml/` (`python ml/run_ml.py` after the pipeline): `gold.purchase_targets` (per reference date the products and types bought in the 7 days from it), `gold.category_training_dataset` and `gold.product_training_dataset` (features and target of the train weeks), `gold.model_evaluation` (validation and test metrics per level, including MAP@k), `gold.ml_run` (run status), `gold.model_significance` (paired bootstrap results), `gold.model_recommendations` (per customer the top 5 product types with score and reason) and `gold.model_product_recommendations` (per customer the top 12 products with score and reason). The scoring features are computed per chunk of customers and not stored. Only the tables the API reads are exported to the cloud database.
 
 Pipeline files:
 
@@ -150,10 +156,10 @@ Pipeline rules:
 
 ### DuckDB
 
-- One database file: `data/crossselliq.duckdb`, with schemas `bronze`, `silver`, and `gold`.
+- The local warehouse is `data/crossselliq.duckdb` with schemas `bronze`, `silver` and `gold`. The Azure export is `data/crossselliq_gold.duckdb`.
 - Only one process can write to the file at a time. The pipeline writes; the API and notebooks must be closed or read-only while the pipeline runs. If a lock error occurs, first check for an open notebook kernel or a running API.
 - The API opens the database in read-only mode.
-- PostgreSQL is a possible later addition as the API database (decision at Milestone 2). It is not part of Milestone 1.
+- The deployed API reads the private DuckDB export from Azure Files through a read-only mount.
 
 ### API architecture
 
@@ -167,7 +173,7 @@ Pipeline rules:
 
 - Secrets go in `.env` (not in Git), with a `.env.example` containing only variable names and safe placeholders.
 - In GitHub Actions and Azure, secrets go in GitHub Secrets and Azure secrets, never in files.
-- Milestone 1 has no secrets yet. Expect the first real secret with the AI agent.
+- The assistant uses `GEMINI_API_KEY` from the process environment or the Azure Container App secret.
 - Keep `.gitignore` up to date: whenever a step creates a new kind of file that must not be in Git (data, database files, secrets, build output, caches, local settings), add it to `.gitignore` in the same step.
 
 ### Cloud & Ops milestones (official)
@@ -184,18 +190,22 @@ Other grading:
 - Portfolio/logbook: 10%. Planning, timesheets (planned versus actual), documented technical choices, proof of learning paths, and reflection.
 - Exam: 50%. Live demo of the deployed application, reachable through one URL, with oral explanation and an external jury.
 
-Milestone 2 constraint to keep in mind now: the full data is not in Git, so `git clone` + one command must still produce a working stack. The API depending only on small gold tables is part of the solution.
+Docker Compose runs the pipeline and API with one command once the three competition files are available locally. Keep this prerequisite visible in the README.
 
-### Current priority: Milestone 1
+Data delivery plan (how others get the data without running everything by hand):
 
-Order of work:
+- The H&M data falls under the Kaggle competition rules. Never put raw data, the database, or derived Gold data in the public repository, unless I have confirmed that the rules allow it.
+- Milestone 1: the README describes the Kaggle download and the pipeline. That is enough for a local baseline.
+- Milestone 2 uses the three CSV files in `data/raw/`. Docker Compose mounts them locally, runs the pipeline and ML, and starts the API. Do not propose a public Gold demo database.
+- Milestone 3 and the exam use the public Azure Container App. The CI/CD workflow publishes the API image on `main`. The nine Gold tables for the API are published separately to private Azure Files. See `docs/deployment.md`.
 
-1. Pipeline in notebooks, then scripts: raw -> bronze -> silver -> gold baseline tables, and `run_pipeline.py`.
-2. C# API: project, `GET /health`, read-only DuckDB connection, repository, baseline service, `GET /api/recommendations/{customerId}`, error handling, tests.
-3. Web page in `wwwroot`: input field, example customers, results table.
-4. README with setup and run instructions.
+### Current priority after Milestone 4
 
-Baseline logic: recommend the most popular categories (from `gold.category_popularity`) that the customer has not bought yet (from `gold.customer_categories`), ranked by popularity.
+Keep the deployed demo reproducible. The regular run compares logistic regression and histogram gradient boosting. Logistic regression also provides approximate reasons. The product LambdaRank comparison and the validation experiments are local and optional. Keep their results separate from the deployed model metrics. Clear notebook outputs before staging files. Check the active Azure image and the data separately.
+
+### Baseline and API contract
+
+Baseline logic (since 2026-12-10): recommend the product types with the most buyers in the last 7 days (from `gold.category_popularity`), each with its top products (from `gold.category_top_products`), and the 12 most bought products of the last 7 days (from `gold.top_products`). Bought types are not excluded. Milestone 1 used the cross-sell version: popular categories the customer had not bought yet.
 
 Expected response shape:
 
@@ -206,25 +216,26 @@ Expected response shape:
     {
       "category": "Shoes",
       "score": 0.78,
-      "reason": "Popular category this customer has not bought before"
+      "reason": "Bought by many customers in the last 7 days"
     }
   ]
 }
 ```
 
 - The baseline score is a normalized popularity score. Document its definition in the README. Never present it as a predicted purchase probability.
-- Error handling: empty or invalid customer ID (`400`), unknown customer (`404`), customer without purchases in a recommendable category (never bought anything, or only `Unknown` articles; the message must not claim the customer never bought anything), no new categories available, database unreachable.
-- Tests: valid customer returns recommendations, unknown customer returns `404`, already-purchased categories are never recommended, results are sorted by score.
+- Error handling: empty or invalid customer ID (`400`), unknown customer (`404`), customer without purchases in a recommendable category (never bought anything, or only `Unknown` articles; the message must not claim the customer never bought anything), database unreachable.
+- Tests: valid customer returns recommendations, unknown customer returns `404`, product types bought before can be recommended again, results are sorted by score.
 - The web page offers real example customer IDs from `gold.example_customers`, so a demo does not depend on typing a hash.
 
 Milestone 1 is done when the pipeline builds the database with one command, the API and web page run locally, the tests pass, and someone else can start everything using only the README.
 
 Do not start Docker, Azure, the machine-learning model, or the AI agent before Milestone 1 works.
 
-### Later milestones
+### Personalization and assistant
 
-- The personalized model must be compared against the baseline with suitable metrics (for example precision@k and recall@k) on a chronological test period, using techniques from the AI course.
+- The personalized model must be compared against the baseline with suitable metrics (precision@k, recall@k, and MAP@k) on a chronological test week, using techniques from the AI course. This applies to both levels: product types and products.
 - The AI agent lives inside the same application. It refines recommendations based on user input (for example "only accessories" or "only categories above 70%") and explains them, using only data from the CrossSellIQ API through explicit functions such as `GetCustomerRecommendations`, `FilterRecommendations`, and `ExplainRecommendation`. It must never invent predictions, scores, or explanations. When data is missing, it says so.
+- The agent uses the free tier of the Google Gemini API (REST `generateContent` with function calling, key `GEMINI_API_KEY`). Decided on 2026-12-05: no paid LLM API.
 
 Always explain technical choices in Dutch so I can understand and defend the project.
 
