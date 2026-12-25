@@ -1,15 +1,14 @@
 # CrossSellIQ
 
-CrossSellIQ predicts which product types and which products an existing H&M customer is likely to buy in the next 7 days. A product type is for example Sneakers, Hoodie, or Bikini top; a product is one item in all its colours (`product_code`). Repeat purchases count: a type or product the customer bought before can be recommended again. The project consists of a Python and DuckDB data pipeline, a scikit-learn model, an ASP.NET Core API, and a web page served by that API.
+**Which five product types and which twelve products is an existing H&M customer most likely to buy in the next seven days?**
 
-**Live:** https://crossselliq.salmonpond-b87be68e.germanywestcentral.azurecontainerapps.io/
+CrossSellIQ ranks likely purchases for customers with purchase history. A product type is a category such as *Sweater*. A product combines all colours of one item under its `product_code`. Repeat purchases count. We evaluate the rankings for customers who made a purchase in the target week.
 
-Recommendations have two levels: the top 5 product types and the top 12 products. Two methods are available side by side:
+[Open the live app](https://crossselliq.salmonpond-b87be68e.germanywestcentral.azurecontainerapps.io/) · [Model status](#model-status) · [Test results](#test-results) · [Demo and screenshots](docs/logbook.md#voorbereiding-op-de-demo)
 
-- **Personalized** (default on the web page): a model per level ranks the product types and the products for each customer.
-- **Baseline**: the product types and products most customers bought in the last 7 days. Every customer gets the same list.
-
-An AI assistant on the same page can filter and explain the recommendations, using only data from the API.
+- **Personalized** uses a separate gradient boosting model for each ranking. This is the default on the web page.
+- **Baseline** shows the same list to everyone, ranked by distinct buyers in the previous seven days.
+- **Ask assistant** filters or explains the existing results using the API. Gemini selects a function and the server builds the answer.
 
 School project for Cloud & Ops and Artificial Intelligence, Thomas More (2026-2027).
 
@@ -36,7 +35,7 @@ In the cloud, the API runs on Azure Container Apps. The pipeline still runs loca
 | Python | 3.14 | the data pipeline |
 | .NET SDK | 10.0 | the API, web page, and tests |
 | Kaggle account and Kaggle CLI | | downloading the data |
-| Free disk space | about 7 GB | raw CSV files (3.7 GB) and the database (about 3 GB) |
+| Free disk space | allow at least 15 GB | About 3.7 GB raw, 7.2 GB local warehouse, 665 MB per export, plus temporary files. Actual peak usage varies. |
 | Docker Desktop | 29 | optional: running the stack in containers |
 | Azure CLI | | only for deploying or updating the cloud version |
 
@@ -122,7 +121,7 @@ A second successful run prints `Model is up to date with the Silver data: nothin
 | `.venv\Scripts\python.exe pipeline\run_pipeline.py --full-refresh` | Rebuild everything from the raw files |
 | `.venv\Scripts\python.exe pipeline\export_gold.py` | Write the Gold tables the API reads (including the model tables) to `data/crossselliq_gold.duckdb`, the copy used in Azure |
 
-DuckDB allows only one writer at a time. Close notebook kernels that have the database open before running the pipeline. A running API does not block the pipeline: it opens a read-only connection per request and closes it right away.
+Close local API processes and notebook kernels before writing to DuckDB. An active read-only connection in another process can block a writer. After running notebooks, clear all outputs and save before staging. Keep Kaggle data and generated files out of Git.
 
 ### Run the data pipeline in Docker
 
@@ -159,7 +158,7 @@ $env:GEMINI_API_KEY = ($entry -split '=', 2)[1].Trim().Trim('"').Trim("'")
 dotnet run --project src/CrossSellIQ.Api --launch-profile http
 ```
 
-For a live check, ask the assistant to show only personalized recommendations with a score of at least 0.99. Compare the returned names and scores with both tabs for the same customer. The automated tests use simulated Gemini responses.
+For the [live demo](docs/logbook.md#voorbereiding-op-de-demo), select **Customer 06** and ask “Toon alleen mijn persoonlijke aanbevelingen met een score van minstens 0,99.” On 25 December 2026 this returned only *Sweater* (0.9927) from the five types and twelve products. The automated tests use simulated Gemini responses.
 
 ### Run the local stack with Docker Compose
 
@@ -181,9 +180,11 @@ Every push runs `.github/workflows/ci.yml` on GitHub Actions:
 |---|---|---|
 | `build-and-test` | every branch | Runs Python tests and a package audit, tests the .NET solution and builds both Docker images |
 | `publish-image` | `main` | Pushes the API image to GitHub Container Registry, tagged with the commit SHA and `latest` |
-| `deploy` | `main` | Logs in to Azure with OIDC (no password), deploys the new image, and checks `/health` |
+| `deploy` | `main` | Uses OIDC, waits for the expected image and ready revision, then checks health and selected test metrics at both levels |
 
 Each job only starts when the previous one succeeded. The tests use a fake repository and the Docker builds exclude `data`, so the workflow needs no Kaggle CSV files. Details are in [docs/deployment.md](docs/deployment.md).
+
+Run `.\deploy\Publish-Gold.ps1` to check Azure without changing it. The [Gold publication procedure](docs/deployment.md#updating-the-database-in-the-cloud) is only needed when the predictions or other Gold data change. Keep the full database, trained model bundle and experiment reports local.
 
 ## 5. Run the tests
 
@@ -211,7 +212,7 @@ The .NET tests use a fake repository and temporary DuckDB files for readiness ch
 
 ## API
 
-All responses are JSON. Errors use the standard [problem details](https://www.rfc-editor.org/rfc/rfc9457) format with a `title` and `detail`.
+The `/api` endpoints return JSON. API errors use [problem details](https://www.rfc-editor.org/rfc/rfc9457). The health check returns plain text.
 
 ### `GET /api/recommendations/{customerId}`
 
@@ -224,56 +225,53 @@ Recommendations for one customer.
 | `mode` | query, optional | `baseline` (default) or `personalized`. The response field `mode` says which method was used: when the model has no result for a customer, the baseline is returned with a `message`. |
 | `requirePrediction` | query, optional | Defaults to `false`. The web page sets this to `true` in both modes to require personalized results at both levels. |
 
-Example: `GET /api/recommendations/00000dbacae5abe5e23885899a1fa44253a17956c6d1c3d25f88aa139fdfc657?limit=2&mode=personalized`
+The following PowerShell example uses the eighth eligible customer from the running local API. It keeps the customer ID out of the displayed output.
+
+```powershell
+$base = 'http://localhost:5168/api'
+$examples = Invoke-RestMethod "$base/example-customers"
+$id = $examples[7].customerId
+$result = Invoke-RestMethod "$base/recommendations/${id}?mode=personalized&limit=2&requirePrediction=true"
+$result.recommendations | Select-Object category, score, reason
+$result.products | Select-Object -First 2 rank, type, score, reason
+```
+
+Anonymized excerpt for **Customer 08**, checked on Azure on 25 December 2026. Customer and product identifiers, product names, purchase history and nested product lists are omitted.
 
 ```json
 {
-  "customerId": "00000dbacae5abe5e23885899a1fa44253a17956c6d1c3d25f88aa139fdfc657",
+  "mode": "personalized",
   "recommendations": [
     {
       "category": "Sweater",
-      "score": 0.9834,
-      "reason": "Customers who buy the same product types often buy this one",
-      "products": [
-        { "productCode": "0924243", "name": "Ohlsson", "type": "Sweater", "score": 1 },
-        { "productCode": "0915529", "name": "Liliana", "type": "Sweater", "score": 0.8094 }
-      ]
+      "score": 0.9807,
+      "reason": "Customers who buy the same product types often buy this one"
     },
     {
       "category": "Trousers",
-      "score": 0.9577,
-      "reason": "Customers who buy the same product types often buy this one",
-      "products": [
-        { "productCode": "0751471", "name": "Pluto RW slacks (1)", "type": "Trousers", "score": 1 },
-        { "productCode": "0573085", "name": "Madison skinny HW", "type": "Trousers", "score": 0.8166 }
-      ]
+      "score": 0.9655,
+      "reason": "Customers who buy the same product types often buy this one"
     }
   ],
   "products": [
     {
       "rank": 1,
-      "productCode": "0568601",
-      "name": "Mariette",
       "type": "Blazer",
-      "score": 0.9931,
+      "score": 0.9939,
       "reason": "This customer bought it before, and repeat purchases are common"
     },
     {
       "rank": 2,
-      "productCode": "0573085",
-      "name": "Madison skinny HW",
-      "type": "Trousers",
-      "score": 0.9684,
-      "reason": "Bought by many customers of the same age group in the last 7 days"
+      "type": "Sweater",
+      "score": 0.9665,
+      "reason": "Bought by many customers in the last 7 days"
     }
   ],
-  "purchasedCategories": ["Blazer", "Dress", "Gloves", "Hoodie", "Jacket", "Jumpsuit/Playsuit", "Shirt", "Skirt", "Sweater", "T-shirt", "Top", "Trousers", "Vest top"],
-  "message": null,
-  "mode": "personalized"
+  "message": null
 }
 ```
 
-The example is shortened: the API returns up to five top products per product type and twelve products in `products`. Sweater and Trousers are recommended even though the customer bought them before: repeat purchases count. In personalized mode the score is a ranking score between 0 and 1, not a purchase probability (see The personalized model).
+`limit=2` restricts the type list. The separate product ranking still contains up to twelve items. A blazer can lead that list even when Blazer is outside the top two types. Each type also includes up to five popular products within that type.
 
 | Situation | Status | Response |
 |---|---|---|
@@ -286,21 +284,24 @@ The example is shortened: the API returns up to five top products per product ty
 
 ### `GET /api/example-customers`
 
-Returns the examples in `gold.example_customers` that also occur in both personal ranking tables. The local export of 21 December 2026 has 9 eligible examples out of 12. The list is empty if either model table is missing or the local run is incomplete.
+The endpoint includes only examples with personal rankings at both levels. Of the twelve examples in Gold, nine were eligible on 25 December 2026. The app opened with Customer 06. The two entries below are excerpts from that list. The labels replace the actual 64-character IDs.
 
 ```json
 [
-  { "customerId": "00058ecf091cea1bba9d800cabac6ed1ae284202cdab68bec5c8429eb3271c0c", "purchasedCategoryCount": 0 }
+  { "customerId": "<customer-06>", "purchasedCategoryCount": 3 },
+  { "customerId": "<customer-08>", "purchasedCategoryCount": 13 }
 ]
 ```
 
+The list is empty if either model table is missing or the local run is incomplete.
+
 ### `GET /api/model-evaluation`
 
-The validation and test results of the baseline and the models, from `gold.model_evaluation` (see The personalized model). Empty when the model has not been trained yet.
+Returns validation and test metrics from `gold.model_evaluation`. The current code returns popularity, logistic regression, gradient boosting and any other selected model from an older export. The deployed snapshot can include additional comparison rows. See [model status](#model-status) for which models generated the rankings. The list is empty before training.
 
 ### `POST /api/agent`
 
-Ask the AI assistant a question about a customer's recommendations. Body: `{ "message": "only sneakers and bags", "customerId": "<64-character hash>" }` (`customerId` required for customer functions, optional for evaluation). The response contains the `reply` and the `toolCalls` the assistant made.
+Example request body for the demo filter is `{ "message": "Toon alleen mijn persoonlijke aanbevelingen met een score van minstens 0,99.", "customerId": "<64-character hash>" }`. Customer functions require a customer ID. Evaluation questions can omit it. The response includes `reply` and `toolCalls`.
 
 | Situation | Status |
 |---|---|
@@ -315,42 +316,53 @@ Ask the AI assistant a question about a customer's recommendations. Body: `{ "me
 
 Returns `Healthy` (`200`) when all nine API tables contain data and both selected test results exist (category at 5 and product at 12). An incomplete local ML run or missing data returns `Unhealthy` (`503`).
 
-## The question and the baseline
+## Prediction target and baseline
 
-The question is: **which product types and which products will an existing customer buy in the next 7 days?** A purchase event is any purchase of a recommendable product type or product in the 7 days from the reference date on. Repeat purchases count. This replaced the first question of the project (the first purchase in a product type the customer never bought, within 30 days): with that question, popularity alone already ranked almost every new purchase correctly, so a model could add little.
+The target window starts on the reference date and includes the next six days. For the test week, purchases through 15 September 2020 informed the rankings for 16–22 September. The app shows forecasts for 23–29 September 2020. The dataset ends on 22 September, so those forecasts have no observed outcomes in this dataset.
 
-The **baseline** answers the same question without looking at the customer: what most customers bought in the last 7 days of the data, the same list for everyone.
+The baseline counts distinct buyers in the seven days immediately before each reference date.
 
 - Product types: `gold.category_popularity.popularity_score` is the number of distinct buyers of the type in the last 7 days (`recent_buyers`) divided by that of the most bought type. It ranges from 0 to 1. `unique_buyers` keeps the number of buyers over all data.
 - Products: `gold.top_products` holds the 12 products with the most distinct buyers in the last 7 days, with the same kind of score.
 - Inside every recommended product type, `gold.category_top_products` lists its five most bought products of the last 7 days.
 
-The scores show popularity. They are **not** predicted probabilities that this customer will buy.
+The baseline score measures relative popularity. Three rules determine which types appear in `gold.article_categories`.
 
-Three data rules decide which product types exist (`gold.article_categories` maps every article to its type):
-
-- The type is `product_type_name`. The product group (`product_group_name`, for example "Shoes") was used first, but with about 14 groups it was too coarse.
+- The API field `category` represents `product_type_name`.
 - Duplicate type names are merged into the more common name, for example "Earrings" into "Earring", "Flat shoes" into "Flat shoe", and "Beanie" into "Hat/beanie" (the full list is `TYPE_MERGES` in `pipeline/silver_to_gold.py`).
 - Only types with at least 5,000 distinct buyers are recommendable: 73 types. Rarer types (for example "Dog Wear") and `Unknown` are never recommended.
 
-A product is a `product_code`: all colours of one item count as one product. Customers without a purchase in a recommendable type get the baseline, with a message.
+The [recommendations endpoint](#api) supports a baseline fallback. The web page requires both personalized rankings even when displaying the baseline.
 
 ## The personalized model
 
-There is one model per level (`ml/`): one ranks the eligible product types for every customer, the other ranks candidate products.
+### Model status
+
+The app reads saved rankings from the Gold export of 21 December 2026. The following status was checked on 25 December.
+
+| Method | Role | Used for the live rankings? |
+|---|---|---|
+| Popularity | Reference for both levels | Yes, in Baseline mode |
+| Gradient boosting | Two models, one for types and one for candidate products | Yes, both personalized lists |
+| Logistic regression | Regular training comparison and source of approximate explanations | Explanations only |
+| Decision tree and three-model average | Historical comparisons from the December run, removed from regular training | No |
+| LambdaRank and the 75/25 blend | [Product experiment](#optional-local-lambdarank-comparison) and [type validation](#validation-experiments-on-25-december-2026) | No |
+| Extra type shares, expanded candidates and larger samples | Local validation experiments | No |
+
+### Features and training
 
 **Historical eligibility.** Each reference date uses types with at least 5,000 distinct buyers strictly before that date. The full Gold mapping is a superset because distinct buyer counts only increase. The filtered mapping applies to features, candidates and targets at both levels. The first training week (2020-06-24) has 69 types and scoring (2020-09-23) has 73. Customer and article attributes come from a single snapshot, so historical attribute changes cannot be reconstructed.
 
 **Candidates (products only).** Scoring all 47,000 products for every customer is too large, so every customer first gets about 77 candidates (`ml/product_features.py`): the products the customer bought in the last 16 weeks, the 50 most bought products of the last 7 days, the 30 most bought in the customer's age group, and the 10 most bought in each of the customer's 3 favourite types. In the test week, about 22% of the purchased products were among the candidates. A purchase outside the candidates can never be recommended and counts as missed in the evaluation, so this is the ceiling for recall.
 
-**Features.** Every feature only uses data from before the reference date.
+**Features.** Transaction features use purchases strictly before the reference date. Customer age comes from the single available customer snapshot.
 
 | Level | Features |
 |---|---|
 | Product types (`ml/features.py`) | how often and how recently the customer bought the type (`t_count`, `t_recent`, `t_days_since`); buyers in the last 7 days and the trend against the week before (`cat_pop7`, `cat_trend`); share of the type in the same week one year earlier (`cat_season_share`); how often owners of the customer's other types also own this one (`co_max`); match with the customer's index groups, age, and price level (`group_affinity`, `age_gap`, `price_gap`); number of types the customer bought (`n_cats`) |
 | Products (`ml/product_features.py`) | how often and how recently the customer bought the product (`p_count`, `p_days_since`); buyers in the last 7 days, overall and in the customer's age group, and the trend (`p_pop7`, `p_age_group_pop7`, `p_trend`); days since the product was first sold (`p_new_days`); share and recency of the product's type for this customer (`type_share`, `type_days_since`); match with the customer's age and price level (`age_gap`, `price_gap`) |
 
-**Models.** Three classifiers from scikit-learn: logistic regression, a decision tree (depth 8), and gradient boosting (`HistGradientBoostingClassifier`, 150 small trees), plus their ensemble (the average of each model's percentile). No neural network: the data is tabular, boosted trees are strong and fast on such data, and the reasons must be explainable.
+Regular training compares standardized logistic regression with histogram gradient boosting (`HistGradientBoostingClassifier`, 150 iterations). Each level uses its validation winner for ranking.
 
 **Walk-forward cross-validation.** Ordinary k-fold would train on weeks after the week it predicts, so the split follows time:
 
@@ -362,13 +374,15 @@ There is one model per level (`ml/`): one ranks the eligible product types for e
 
 **Sample.** All buyers of 13 weeks with about 70 candidates each do not fit in memory. Every week uses a fixed sample of customers by the first character of their hashed ID: an eighth for the training and validation weeks, half for the test week. The IDs are hashes, so this is a random but reproducible sample.
 
-**Metrics.** Over the customers who bought something in the target week:
+Metrics are averaged over customers who bought eligible items in the target week.
 
-- precision@k: share of the top k that the customer bought;
-- recall@k: share of the customer's purchases that are in the top k (for products, divided by all purchased products, also those outside the candidates);
-- MAP@k: like recall, but hits higher in the list count more (MAP@12 is the metric of the H&M Kaggle competition).
+- **Precision@k** measures the fraction of the first k recommendations the customer bought.
+- **Recall@k** measures the fraction of distinct purchases found in the first k recommendations. Purchases outside the candidate list count as misses.
+- **MAP@k** rewards hits near the top. For each customer, sum the precision at each hit and divide by the smaller of k and the number of distinct purchases. Average those results across customers.
 
-**Local run of 21 December 2026.** The corrected eligibility rule counts buyers before each reference date. Cross-validation selected gradient boosting at both levels. The test covered 31,485 customers who purchased during 16–22 September 2020.
+### Test results
+
+The run of 21 December 2026 selected gradient boosting at both levels. The separate test covered 31,485 buyers during 16–22 September 2020.
 
 | Measure | Baseline | Personalized (gradient boosting) | Gain (95% bootstrap interval) |
 |---|---|---|---|
@@ -382,11 +396,63 @@ Gradient boosting beat popularity on MAP in all four validation weeks. Mean MAP@
 
 The intervals use 1,000 paired bootstrap samples of the test customers. Gains use unrounded scores. Precision@1 equals MAP@1, so they share the same interval. The local tables `gold.model_evaluation` and `gold.model_significance` contain the measurements. The export includes only the former.
 
-The absolute values are low, as for every recommendation task with thousands of items. They are not directly comparable with the Kaggle leaderboard: the competition predicted the exact article (colour included), while this project predicts the product, and it evaluates on customers with purchase history.
+The Kaggle competition evaluated individual articles including colour. CrossSellIQ groups colours and evaluates customers with purchase history, so the scores cannot be compared directly with the leaderboard.
 
-**Scores and reasons.** The items are ranked by the chosen model's output. The personalized `score` is the percentile of that output among all candidate rows of the last validation week (0 to 1; 0.95 means higher than 95% of the candidates): a ranking score, **not** a purchase probability. The `reason` is the feature that adds most to the logistic regression score compared with the customer's other candidates, so it explains the ranking in plain words; it is an approximation of why the boosting model ranks the item high.
+**Scores and reasons.** Each personalized score is a percentile relative to the candidate scores at that level in the last validation week. A score of 0.95 ranks above roughly 95% of reference candidates. It gives no purchase probability. The displayed reason uses the largest positive contribution relative to the customer's other candidates in logistic regression. It approximates the boosting model's decision.
 
 **Limitations.** Of the 1,360,868 customers with predictions, 92.5% had Sweater or Trousers in first place. For 90.4%, the first product type had the same explanation about similar customers. For individual products, the most common explanations were age-group popularity and repeat purchases. The model uses a static snapshot. New transactions require running the pipeline and `ml/run_ml.py` again.
+
+### Optional local LambdaRank comparison
+
+After a completed ML run, use the local database and saved model to compare product rankings. The following optional experiments require LightGBM.
+
+```powershell
+.venv\Scripts\python.exe -m pip install lightgbm==4.7.0
+.venv\Scripts\python.exe -B -u ml\compare_rankers.py
+```
+
+The script opens DuckDB read-only and groups candidates by customer and week. Each fold refits gradient boosting and LambdaRank on the same features. The blend weights their percentile scores by 75% and 25% respectively. The four validation weeks select the winner by mean MAP@12. The final comparison uses the last validation week as the percentile reference and evaluates the same historical test week as above.
+
+| Product ranking | Mean validation MAP@12 | Test MAP@12 |
+|---|---:|---:|
+| Gradient boosting refit | 0.051372 | 0.056031 |
+| LambdaRank | 0.051326 | 0.054960 |
+| 75/25 blend | 0.051598 | 0.056291 |
+
+Compare these results within this experiment because the models were fitted again. The blend gained 0.000259 MAP@12 over the refitted boosting model. The paired 95% bootstrap interval spans −0.000070 to +0.000597 across 31,485 buyers. Recall@12 fell from 11.54% to 11.51%. The app keeps its existing predictions. A new time period would help test whether the small gain persists.
+
+The script writes `validation.csv`, `selection.json` and `comparison.csv` under the private `data/ranker_comparison/<run_id>/` directory. It recomputes the four earlier training weeks in memory on every run.
+
+### Validation experiments on 25 December 2026
+
+These read-only experiments require the completed local ML run and LightGBM 4.7.0. They write aggregate CSV reports to `data/validation/<run_id>/`. Their four-week training windows are shorter than the eight weeks used by the app. Neither command changes the selected models, scoring tables or Azure export.
+
+```powershell
+.venv\Scripts\python.exe -B -u ml\validate_changes.py
+.venv\Scripts\python.exe -B -u ml\validate_changes.py --category-folds
+```
+
+The first command compares the same 8,228 buyers on 9 September after training on 12 August through 2 September. Each date starts a seven-day window. The standard sample uses customer ID prefixes 0 and 1. Adding prefix 2 increased the mean training buyers per week from 8,701 to 12,999. The validation sample stayed fixed.
+
+| Variant | Type MAP@5 | Product MAP@12 |
+|---|---:|---:|
+| Original features and candidates, 12.5% training sample | 0.341231 | 0.054458 |
+| Extra type shares or age-specific candidates, 12.5% | 0.344720 | 0.054418 |
+| Same enhancements, 18.75% | 0.343172 | 0.055085 |
+
+The extra features measure each type's share of the customer's lifetime and last 28 days of eligible purchases. The two most common first choices together rose from 82.12% to 86.16% of these buyers. The MAP gain therefore came with greater concentration. The separate product experiment adds up to five popular products per favourite type within the customer's age group. Candidate coverage rose from 21.78% to 21.89% of purchased customer-product pairs. The larger variant's MAP@12 gain over the original was 0.000626 with a paired 95% interval of −0.000465 to +0.001649. The regular training defaults stay unchanged.
+
+**Permutation importance.** On 500 validation buyers per level, the script shuffles one feature across candidate rows three times and measures the average MAP loss for the original four-week boosting fit. Type popularity in the previous week (0.11849) and purchase count (0.05956) led for types. Days since the last product purchase (0.04154) and product purchase count (0.00913) led for products. The results describe these models on this sample. Correlated features can share information, and these losses do not establish causal effects.
+
+**Four rolling validations for product types.** The second command reuses eight stored weeks. Each model trains on the four weeks immediately before each validation date. Training groups for LambdaRank are separate per customer and week.
+
+| Model | Mean MAP@5 | Mean recall@5 | Share of first positions held by the two most frequent types |
+|---|---:|---:|---:|
+| Gradient boosting | 0.319233 | 48.51% | 82.10% |
+| LambdaRank | 0.324378 | 48.91% | 80.72% |
+| 75% boosting and 25% LambdaRank | 0.321046 | 48.69% | 82.40% |
+
+LambdaRank led on MAP@5 in each week. The concentration column averages the two most frequent first choices within each validation week. Its population consists of sampled buyers, while the 92.5% figure above covers all scored customers on a different date. Recheck LambdaRank with eight training weeks per fold before considering a production change.
 
 ## Configuration
 
@@ -401,7 +467,7 @@ dotnet run --project src/CrossSellIQ.Api --launch-profile http
 
 The API stops at startup when the path is empty. When the file is missing or locked, the API still starts, but `/health` and the recommendation endpoints return `503`.
 
-The Docker image sets `Database__Path=/data/crossselliq.duckdb`. In Azure, the Container App overrides it with `/data/crossselliq_gold.duckdb`, the gold-only copy on the mounted file share.
+The Docker image sets `Database__Path=/data/crossselliq.duckdb`. Azure overrides it with the mounted Gold export, initially `/data/crossselliq_gold.duckdb`. Versioned uploads use a filename containing a digest prefix.
 
 The only secret is the optional `GEMINI_API_KEY` for the AI assistant. The assistant uses the free tier of the Google Gemini API: no credit card, but a limited number of requests per minute and per day (see the rate limits in Google AI Studio). Gemini receives the question with 64-character hexadecimal IDs masked. It selects up to three functions in one request. The API binds the selected customer locally and formats responses from tool results. The server sends neither that selection nor tool results to Google. English and Dutch labels are supported, with source reasons in English. A question may still be misinterpreted. Avoid personal information in free text. Without it, `POST /api/agent` returns `503` and everything else works. Set it as an environment variable, or for Docker Compose in a local `.env` file (copy `.env.example`; `.env` is in `.gitignore`). In Azure it is a secret of the Container App (see [docs/deployment.md](docs/deployment.md)). Optional settings: `Agent__Model` (default `gemini-3.5-flash-lite`, must support function calling; `gemini-2.5-flash` is no longer available for new API keys), `Agent__PeerRequestsPerMinute` (default 3) and `Agent__RequestsPerMinute` (default 4 per instance). A proxy can share its peer limit across multiple visitors. The app does not trust arbitrary forwarding headers.
 
@@ -418,7 +484,7 @@ crosssell-iq/
 ├── ml/                        # personalized model: features, training and evaluation, scoring (run_ml.py)
 ├── notebooks/                 # the same pipeline built step by step, plus exploration
 ├── data/                      # raw CSV files and the DuckDB databases (not in Git)
-├── deploy/                    # Azure Container App configuration template
+├── deploy/                    # Azure Container App template and Gold publication script
 ├── docs/                      # assignment, deployment guide, and logbook
 ├── Dockerfile                 # API image
 ├── Dockerfile.pipeline        # pipeline image
@@ -437,6 +503,6 @@ crosssell-iq/
 | `/health` shows `Unhealthy` | Check the configured path, run the pipeline and complete `python ml/run_ml.py` (step 3). The API console shows the cause. |
 | `No raw file found for: [...]` | A CSV file is missing in `data/raw` (see step 2). |
 | `kaggle` returns `403 Forbidden` | Accept the competition rules on the Kaggle website first. |
-| Personalized mode always shows the baseline | The model tables do not exist yet: run `ml\run_ml.py` (and, for Azure, export and upload the database again). |
+| No examples appear or a customer has no prediction | Check `/health` and the [example list](#api). The web page requires both rankings. Complete `ml\run_ml.py` locally. For cloud data updates, follow the [Gold publication procedure](docs/deployment.md#updating-the-database-in-the-cloud). |
 | The assistant says it is not available | `GEMINI_API_KEY` is not set for the API (see Configuration). |
 | The assistant says the free usage limit is reached | The Gemini free tier allows only a few requests per minute and per day. Wait a minute, or check the limits in Google AI Studio. |
