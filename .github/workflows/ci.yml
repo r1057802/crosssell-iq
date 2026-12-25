@@ -27,8 +27,15 @@ jobs:
           python -m pip install -r requirements.txt
           python -m pip check
           python -m unittest discover -s tests -p 'test_*.py'
-          pipx run --python "$(command -v python)" pip-audit -r requirements-dev.txt
-
+          # Temporary exception for LightGBM 4.7.0.
+          # Only locally trained models are used. No SHAP predictions.
+          # Reassess by 2027-01-26 or when a patched release is available.
+          audit_args=()
+          if [[ "$(date -u +%F)" < "2027-01-26" ]] && grep -Fxq 'lightgbm==4.7.0' requirements.txt; then
+            echo "::warning::Temporary LightGBM exception for CVE-2026-92786"
+            audit_args+=(--ignore-vuln CVE-2026-92786)
+          fi
+          pipx run --python "$(command -v python)" pip-audit -r requirements-dev.txt "${audit_args[@]}"
       - name: Set up .NET 10
         uses: actions/setup-dotnet@v6.1.0
         with:
