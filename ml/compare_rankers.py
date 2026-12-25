@@ -15,7 +15,7 @@ from sklearn.base import clone
 
 from evaluation import bootstrap_difference, per_customer, summarize
 from features import last_transaction_date, prepare_reference, reference_dates, source_signature
-from model import percentile
+from model import blend_scores, fit_lambdarank, grouped_week
 from product_features import prepare_products, product_frame, relevant_products
 import train
 
@@ -30,24 +30,6 @@ def build_week(db, day, sample):
     prepare_products(db, day)
     frame = product_frame(db, "buyers", sample_prefixes=sample)
     return train.compact(frame, FEATURES, "product_code"), relevant_products(db)
-
-
-def grouped_week(frame, features=FEATURES, item="product_code"):
-    """Keep each customer's candidates contiguous within this week."""
-    ordered = frame.sort_values(["customer_id", item])
-    sizes = ordered.groupby("customer_id", sort=False, observed=True).size().to_numpy(np.int32)
-    return ordered[features].to_numpy(np.float32), ordered["target"].to_numpy(np.int8), sizes
-
-
-def fit_lambdarank(X, y, group):
-    from lightgbm import LGBMRanker
-
-    ranker = LGBMRanker(objective="lambdarank", lambdarank_truncation_level=15,
-                       n_estimators=150, learning_rate=0.1, num_leaves=15,
-                       min_child_samples=2000, n_jobs=6, random_state=42,
-                       deterministic=True, force_col_wise=True, verbosity=-1)
-    ranker.fit(X, y, group=group)
-    return ranker
 
 
 def fit_rankers(boosting_template, training, dates):
@@ -68,9 +50,7 @@ def raw_scores(models, frame):
 def evaluate(models, frame, relevant, reference=None):
     boosting, lambdarank = raw_scores(models, frame)
     ref_boost, ref_rank = (boosting, lambdarank) if reference is None else reference
-    boost_percentile = percentile(np.sort(ref_boost), boosting)
-    rank_percentile = percentile(np.sort(ref_rank), lambdarank)
-    blend = 0.75 * boost_percentile + 0.25 * rank_percentile
+    blend = blend_scores(boosting, lambdarank, {"boosting": np.sort(ref_boost), "lambdarank": np.sort(ref_rank)})
     scored = frame[["customer_id", "product_code", "target"]].assign(
         boosting=boosting, lambdarank=lambdarank, ensemble=blend)
     customers = {name: per_customer(scored, name, K, "product_code", relevant) for name in MODELS}
@@ -89,7 +69,7 @@ def load_training(db, refs):
         else:
             print(f"Preparing product history for {day}", flush=True)
             frame, _ = build_week(db, day, train.SAMPLE_PREFIXES)
-        training[day] = grouped_week(frame)
+        training[day] = grouped_week(frame, FEATURES, "product_code")
         if day in validation_days:
             relevant = db.execute("""
                 SELECT customer_id, count(DISTINCT product_code) AS n

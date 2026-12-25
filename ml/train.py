@@ -34,7 +34,9 @@ from features import (  # noqa: E402
     FEATURES, REASON_FEATURES, feature_frame, last_transaction_date, prepare_reference, reference_dates,
     source_signature,
 )
-from model import MODEL_NAMES, build_bundle, fit_models  # noqa: E402
+from model import (  # noqa: E402
+    BLEND, MODEL_NAMES, TRAINING_VERSION, blend_scores, build_bundle, fit_models, grouped_week, predict, score_reference,
+)
 from product_features import (  # noqa: E402
     PRODUCT_FEATURES, PRODUCT_REASON_FEATURES, prepare_products, product_frame, relevant_products,
 )
@@ -94,18 +96,23 @@ def build_weeks(con, refs):
 
 def fit_on(weeks, dates, level):
     features = LEVELS[level]["features"]
-    X = pd.DataFrame(np.concatenate([weeks[d][level][features].to_numpy(np.float32) for d in dates]), columns=features)
-    y = np.concatenate([weeks[d][level]["target"].to_numpy() for d in dates])
-    return fit_models(X, y)
+    # Sorting and counting within each week keeps returning buyers in separate ranking groups.
+    batches = [grouped_week(weeks[d][level], features, LEVELS[level]["item"]) for d in dates]
+    X = pd.DataFrame(np.concatenate([batch[0] for batch in batches]), columns=features)
+    targets = np.concatenate([batch[1] for batch in batches])
+    groups = np.concatenate([batch[2] for batch in batches])
+    del batches
+    return fit_models(X, targets, groups)
 
 
-def evaluate(level, week, models, split, ref):
+def evaluate(level, week, models, reference, split, ref):
     """Metric rows for the baseline and every model on one week, and the per-customer results."""
     settings = LEVELS[level]
     frame = week[level]
     X = frame[settings["features"]]
-    scores = {name: models[name].predict_proba(X)[:, 1] for name in MODEL_NAMES}
-    scored = frame.assign(baseline=frame[settings["baseline"]], **scores)
+    scores = {name: predict(models, name, X) for name in models}
+    scores[BLEND] = blend_scores(scores["boosting"], scores["lambdarank"], reference)
+    scored = frame[["customer_id", settings["item"], "target"]].assign(baseline=frame[settings["baseline"]], **scores)
     relevant = week["relevant"] if level == "product" else None
     rows, customers = [], {}
     for name in ("baseline", *MODEL_NAMES):
@@ -132,15 +139,17 @@ def train_level(level, weeks, refs):
     for fold in refs["folds"]:
         started = time.perf_counter()
         models = fit_on(weeks, fold["train"], level)
-        rows += evaluate(level, weeks[fold["valid"]], models, "validation", fold["valid"])[0]
+        reference = score_reference(models, weeks[fold["train"][-1]][level][settings["features"]])
+        rows += evaluate(level, weeks[fold["valid"]], models, reference, "validation", fold["valid"])[0]
+        del models, reference
         print(f"  {level} fold {fold['valid']} ({time.perf_counter() - started:.0f} s)", flush=True)
     selection = pd.DataFrame([r for r in rows if r["model"] in MODEL_NAMES and r["k"] == settings["select_k"]])
     best = selection.groupby("model")["map_at_k"].mean().idxmax()
 
     models = fit_on(weeks, refs["train"], level)
-    bundle = build_bundle(models, weeks[refs["folds"][-1]["valid"]][level],
+    bundle = build_bundle(models, weeks[refs["train"][-1]][level],
                           settings["features"], settings["reasons"], best)
-    test_rows, customers = evaluate(level, weeks[refs["test"]], models, "test", refs["test"])
+    test_rows, customers = evaluate(level, weeks[refs["test"]], models, bundle["reference"], "test", refs["test"])
     rows += test_rows
     for r in rows:
         r["chosen"] = r["model"] == best
@@ -206,10 +215,10 @@ def write_tables(con, weeks, refs, evaluation, significance):
         raise
 
 
-def main():
-    if not DB_PATH.exists():
-        raise FileNotFoundError(f"Database not found: {DB_PATH}. Run python pipeline/run_pipeline.py first.")
-    con = duckdb.connect(str(DB_PATH))
+def main(db_path=DB_PATH, model_path=MODEL_PATH):
+    if not db_path.exists():
+        raise FileNotFoundError(f"Database not found: {db_path}. Run python pipeline/run_pipeline.py first.")
+    con = duckdb.connect(str(db_path))
     try:
         con.execute("SET enable_progress_bar = false")
         # DuckDB keeps up to 80% of the RAM as cache by default; the models need that memory. Larger queries
@@ -228,11 +237,12 @@ def main():
             significance += level_significance
 
         # The models are saved first, so a problem while writing the tables does not lose the training.
+        bundles["training_version"] = TRAINING_VERSION
         bundles["run_id"] = uuid4().hex
         bundles["source_signature"] = source_signature(con)  # the Silver data these models were trained on
-        MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
-        joblib.dump(bundles, MODEL_PATH)
-        print(f"Models saved: {MODEL_PATH}")
+        model_path.parent.mkdir(parents=True, exist_ok=True)
+        joblib.dump(bundles, model_path)
+        print(f"Models saved: {model_path}")
         write_tables(con, weeks, refs, evaluation, significance)
         con.execute("INSERT INTO gold.ml_run VALUES (?, false)", [bundles["run_id"]])
         print("Gold tables written: purchase_targets, category_training_dataset, product_training_dataset, "
