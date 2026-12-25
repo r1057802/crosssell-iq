@@ -15,18 +15,19 @@ data/raw/*.csv                        push or merge to main
       |                                     |
 pipeline/run_pipeline.py                    v
       |                               GitHub Actions (ci.yml)
-data/crossselliq.duckdb (3.1 GB)        1. build-and-test
+data/crossselliq.duckdb (~7.2 GB)       1. build-and-test
+      | ml/run_ml.py                       |
       |                                 2. publish-image ----------> GitHub Container Registry
 pipeline/export_gold.py                 3. deploy                      ghcr.io/r1057802/crossselliq-api:<commit SHA>
       |                                     |                                 |
 data/crossselliq_gold.duckdb (~670 MB)      | OIDC login, no password         | image pull (public package)
       |                                     v                                 v
-      |  az storage file upload        Managed identity  -- Contributor --> Container App "crossselliq"
+      |  deploy/Publish-Gold.ps1       Managed identity  -- Contributor --> Container App "crossselliq"
       |                                id-crossselliq-github  on rg only    (API + web page, port 8080)
       v                                                                       |
 Storage account stcrossselliq1057                                             | read-only mount at /data
   file share gold-data  <-----------------------------------------------------+
-  crossselliq_gold.duckdb                                                     |
+  file selected by Database__Path                                             |
                                                                               v
                                                      https://crossselliq.salmonpond-b87be68e.germanywestcentral.azurecontainerapps.io/
 ```
@@ -39,24 +40,24 @@ Storage account stcrossselliq1057                                             | 
 | Container Apps environment | `cae-crossselliq`, mode `WorkloadProfiles`, Consumption profile | Network and runtime for the container. Pay per use |
 | Container App | `crossselliq` | Runs the API image. External HTTPS ingress on port 8080, scales between 0 and 1 replica |
 | Storage account | `stcrossselliq1057`, `Standard_LRS`, TLS 1.2, no public blob access | Private storage for the database file |
-| File share | `gold-data`, quota 1 GB | Holds `crossselliq_gold.duckdb`, mounted read-only in the container |
+| File share | `gold-data`, initially 1 GiB | Holds the Gold export, mounted read-only in the container |
 | Managed identity | `id-crossselliq-github` | The identity GitHub Actions uses to deploy. Role `Contributor` on `rg-crossselliq` only |
 | Log Analytics workspace | created automatically with the environment | Container logs, for troubleshooting |
 
 ### Why the pipeline does not run in the cloud
 
-The pipeline needs the 3.5 GB Kaggle transactions file and builds a 3.1 GB database. The API only reads four small Gold tables. Running the pipeline in the cloud would cost more, take longer, and put the raw Kaggle data in Azure. Instead, the pipeline runs locally and only the Gold tables are uploaded to private storage.
+The local warehouse including training data is about 7.2 GB. The API reads nine Gold tables, including the precomputed recommendations. Raw Kaggle files, training matrices, model files and experiment reports stay on the local machine. The cloud only needs the private Gold export.
 
 ### The gold-only database
 
 `pipeline/export_gold.py` copies the Gold tables the API reads into `data/crossselliq_gold.duckdb`:
 
-- It copies only the tables in `API_TABLES`: the baseline tables (including `top_products`) and, since Milestone 4, the model tables (`model_recommendations`, `model_product_recommendations`, `model_evaluation`). The training tables stay local. With the model tables the file is about 670 MB, below the 1 GB share quota.
+- It copies the nine tables in `API_TABLES`, including the two personalized rankings and `model_evaluation`. The training tables stay local. One export is about 670 MB. Two such exports exceed the original 1 GiB quota.
 - It opens the full database read-only and does not change it.
 - It checks that every table has the same number of rows as the source, and stops with an error otherwise.
 - It writes to a temporary file and only replaces the old file when every check passed.
 - It is rebuilt from scratch on every run. The file is small and fully derived from Gold, so a full rebuild is simpler than an incremental update and can never keep stale rows. The pipeline itself stays incremental.
-- Primary key indexes are left out and rows are sorted by their key instead. The file is read-only, so the indexes add nothing there, and they tripled the size (787 MB with indexes, about 170 MB without). Sorting lets DuckDB skip most of the data when the API looks up one customer: a recommendation request took about 4.5 ms against 11.5 ms with the indexes in a local test.
+- The export sorts rows by key and omits primary key indexes. In an early baseline-only benchmark, the export was about 170 MB without indexes and 787 MB with them. A local customer lookup took about 4.5 ms without the indexes and 11.5 ms with them.
 
 The deployed image never contains data. The container reads the database from the file share, and `Database__Path` points the API to it.
 
@@ -68,7 +69,7 @@ The deployed image never contains data. The container reads the database from th
 |---|---|---|
 | `build-and-test` | every branch | Runs Python tests and a package audit, tests the .NET solution and builds both Docker images |
 | `publish-image` | `main` only, including manual runs | Builds the API image and pushes it to GHCR with two tags: the commit SHA and `latest` |
-| `deploy` | `main` only | Logs in to Azure with OIDC, sets the Container App to the image of this commit, and waits until `/health` returns `200` |
+| `deploy` | `main` only | Logs in with OIDC, deploys the commit image, waits for the new revision and checks health and evaluation results |
 
 On a feature branch only `build-and-test` runs, so a pull request shows whether the change builds and passes the tests without changing production.
 
@@ -106,22 +107,55 @@ The next merge to `main` deploys the newest commit again.
 
 ## Updating the database in the cloud
 
-The cloud database only changes when it is uploaded again. Run these commands in PowerShell from the project root (the `$revision` variable does not work in the classic command prompt):
+At Milestone 3, updates replaced the file on the share and restarted the revision. An interrupted upload once left the app reading an incomplete file. The procedure below keeps the active file available and verifies a separate copy before switching paths.
+
+As of 25 December 2026, the read-only check has run against Azure. A simulated corrupt transfer left the active path unchanged. The versioned upload has yet to run on Azure.
+
+### Check the current version
+
+Code and data have separate release paths. A merge to `main` publishes code automatically. For a code-only change, leave the current database in place. Run this read-only check from the project root in PowerShell. Use `az login` first if the session has expired.
 
 ```powershell
-.venv\Scripts\python.exe pipeline\run_pipeline.py
-.venv\Scripts\python.exe ml\run_ml.py
-.venv\Scripts\python.exe pipeline\export_gold.py
-az storage file upload --account-name stcrossselliq1057 --share-name gold-data --source data\crossselliq_gold.duckdb
-$revision = az containerapp show --name crossselliq --resource-group rg-crossselliq --query properties.latestRevisionName --output tsv
-az containerapp revision restart --name crossselliq --resource-group rg-crossselliq --revision $revision
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
+git ls-remote origin refs/heads/main
+.\deploy\Publish-Gold.ps1
 ```
 
-The restart makes sure the running container opens the new file. The API opens a new read-only connection per request, so the database never needs to be locked for writing in the cloud.
+Compare the Git SHA with the image tag, then check the ready revision, health, demo count and selected test scores. On 25 December 2026, `main` and revision `crossselliq--0000015` both used `a8258e9`. The app reported nine example customers, MAP@5 of 0.335319 and MAP@12 of 0.055014. See the [deployment and budget evidence](logbook.md#technisch-bewijs) and [model status](../README.md#model-status).
 
-The upload replaces the file on the share in place. If it stops before 100% (for example with a network timeout), the share holds an incomplete file and the live app can fail. Run the upload again until it reaches 100%, then restart the revision. Check the result with `/health`.
+### Publish new predictions
 
-Upload the new database **before** merging code that reads new tables. The current app ignores extra tables, but new code can fail when a table it reads is missing. The model endpoints are an exception: without the model tables they fall back to the baseline.
+Only do this after deciding to replace the predictions. Close the local API and notebook kernels before training. Run the pipeline for new input files. Use `--force` when deliberately retraining on unchanged data. Allow each command to finish successfully before continuing.
+
+```powershell
+.venv\Scripts\python.exe -B pipeline\run_pipeline.py
+if ($LASTEXITCODE -ne 0) { throw 'Pipeline failed' }
+.venv\Scripts\python.exe -B -u ml\run_ml.py
+if ($LASTEXITCODE -ne 0) { throw 'ML run failed' }
+```
+
+Check the selected model, validation and test scores and the eleven scoring checks. The experiment scripts leave production predictions alone. The publisher builds a fresh export from a completed, matching local run.
+
+The initial 1 GiB share held a 665,071,616-byte file on 25 December. The remaining 408,670,208 bytes cannot hold a second export of the same size. For the first versioned upload, check the budget and increase the quota to 2 GiB if still needed. Keeping two copies and downloading one for verification uses additional storage and network traffic. Check available space each time.
+
+```powershell
+az storage share-rm update --resource-group rg-crossselliq --storage-account stcrossselliq1057 --name gold-data --quota 2 --output none
+if ($LASTEXITCODE -ne 0) { throw 'Quota update failed' }
+.\deploy\Publish-Gold.ps1 -Publish
+```
+
+The [publisher](../deploy/Publish-Gold.ps1) uploads a new filename, downloads it into the ignored local data directory, checks its SHA-256 digest and then updates `Database__Path`. It waits for the new revision and checks the public API. Leave the old database available for rollback. Avoid concurrent releases. If the upload or verification fails, the previous path stays active. Inspect any partial file before retrying. Never overwrite the active database.
+
+If the revision fails after switching, use the previous path printed by the script. The following example restores the original deployment. For subsequent releases substitute the actual rollback path.
+
+```powershell
+az containerapp update --name crossselliq --resource-group rg-crossselliq --set-env-vars "Database__Path=/data/crossselliq_gold.duckdb" --output none
+.\deploy\Publish-Gold.ps1
+```
+
+For schema changes, publish a backwards-compatible database before merging code that requires the new tables. Keep the existing API working throughout the transition.
+
+Azure CLI references cover [share quotas](https://learn.microsoft.com/en-us/cli/azure/storage/share-rm?view=azure-cli-latest), [file transfers](https://learn.microsoft.com/en-us/cli/azure/storage/file?view=azure-cli-latest) and [Container App settings](https://learn.microsoft.com/en-us/cli/azure/containerapp?view=azure-cli-latest).
 
 ## The AI assistant's API key
 
@@ -158,7 +192,7 @@ The project runs on an **Azure for Students** subscription: a student credit wit
 | Resource | What drives the cost | Cost control |
 |---|---|---|
 | Container App | vCPU-seconds and GiB-seconds while a replica runs, plus requests | `minReplicas: 0`: no replica runs while nobody uses the app. Small size: 0.5 vCPU and 1 GiB. `maxReplicas: 1` caps the cost under load |
-| Azure Files | stored data and transactions | One file of about 670 MB, share quota limited to 1 GB |
+| Azure Files | stored data, transfers and transactions | About 665 MB per export. Check space for the new and rollback copies before publishing. |
 | Gemini API (assistant) | none: free tier, project without billing | Rate limit in the API, one model call per question; above the free quota Gemini refuses instead of charging |
 | Log Analytics | ingested log data | One small app with little traffic produces little log data |
 | GitHub Container Registry | none | Free for public packages |
@@ -228,12 +262,16 @@ az policy assignment list --query "[].{name:displayName, regions:parameters.list
 
 ### 2. Resource group and storage
 
+Use the direct upload below only for the initial setup of an empty share, before the app starts. For an existing deployment, follow [Updating the database in the cloud](#updating-the-database-in-the-cloud).
+
 ```powershell
 az group create --name rg-crossselliq --location germanywestcentral
 az storage account create --name stcrossselliq1057 --resource-group rg-crossselliq --location germanywestcentral --sku Standard_LRS --kind StorageV2 --min-tls-version TLS1_2 --allow-blob-public-access false
 az storage share-rm create --resource-group rg-crossselliq --storage-account stcrossselliq1057 --name gold-data --quota 1
 .venv\Scripts\python.exe pipeline\export_gold.py
+if ($LASTEXITCODE -ne 0) { throw 'Gold export failed' }
 az storage file upload --account-name stcrossselliq1057 --share-name gold-data --source data\crossselliq_gold.duckdb
+if ($LASTEXITCODE -ne 0) { throw 'Initial upload failed' }
 ```
 
 Storage account names are global: another name may be needed when rebuilding.
