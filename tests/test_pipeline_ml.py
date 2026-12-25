@@ -7,21 +7,27 @@ from contextlib import redirect_stdout
 from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import duckdb
+import numpy as np
 import pandas as pd
+from threadpoolctl import threadpool_limits
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "ml"), str(ROOT / "pipeline")]
 
 import bronze_to_silver
+import compare_rankers
 import export_gold
+import model
 import raw_to_bronze
 import run_ml
 import score
-from evaluation import ranking_metrics
-from features import prepare_categories, reference_dates
+from evaluation import bootstrap_difference, ranking_metrics
+from features import feature_frame, prepare_categories, prepare_reference, reference_dates
+from product_features import prepare_products, product_frame, relevant_products
+import validate_changes
 
 
 class PipelineTests(unittest.TestCase):
@@ -56,6 +62,97 @@ class PipelineTests(unittest.TestCase):
 
 
 class ModelTests(unittest.TestCase):
+    def test_history_shares_and_extra_candidates_exclude_future_sales(self):
+        with duckdb.connect() as db:
+            db.execute("""
+                CREATE SCHEMA silver;
+                CREATE SCHEMA gold;
+                CREATE TABLE silver.articles AS
+                SELECT i::VARCHAR article_id, i::VARCHAR product_code, 'Item' prod_name, 'Menswear' index_group_name
+                FROM range(1, 15) t(i);
+                CREATE TABLE gold.article_categories AS
+                SELECT article_id, CASE WHEN article_id = '14' THEN 'Bag' ELSE 'Hat' END AS category
+                FROM silver.articles;
+                CREATE TABLE silver.customers AS
+                SELECT i::VARCHAR customer_id, CASE WHEN i = 0 THEN 20 ELSE 45 END age FROM range(0, 25) t(i);
+                CREATE TABLE silver.transactions AS
+                SELECT customer_id, article_id, DATE '2020-03-30' transaction_date, 0.1 price
+                FROM silver.customers CROSS JOIN silver.articles
+                WHERE customer_id <> '0' AND article_id::INT <= 10;
+                INSERT INTO silver.customers VALUES ('young', 21);
+                INSERT INTO silver.transactions VALUES
+                    ('0', '1', '2020-03-31', 0.1), ('0', '14', '2020-01-01', 0.1),
+                    ('young', '11', '2020-03-31', 0.1), ('0', '11', '2020-04-01', 0.1),
+                    ('0', '13', '2020-04-02', 0.1);
+            """)
+            with patch("features.prepare_categories", side_effect=lambda con, day: prepare_categories(con, day, 1)):
+                prepare_reference(db, date(2020, 4, 1), with_targets=True)
+            prepare_products(db, date(2020, 4, 1))
+            self.assertNotIn("t_share", feature_frame(db, "buyers").columns)
+            types = feature_frame(db, "buyers", include_shares=True).set_index("category")
+            self.assertEqual(types.loc["Hat", "t_share"], .5)
+            self.assertEqual(types.loc["Hat", "t_recent_share"], 1.)
+            self.assertEqual(types.loc["Bag", "t_recent_share"], 0.)
+            # Keep the age-specific product outside both generic candidate pools.
+            with patch("product_features.TOP_AGE_GROUP", 0):
+                db.execute("DELETE FROM popular_top WHERE product_code = '11'")
+                original = product_frame(db, "buyers", expand_candidates=False)
+                expanded = product_frame(db, "buyers", expand_candidates=True)
+                self.assertEqual(set(expanded.product_code) - set(original.product_code), {"11"})
+                self.assertNotIn("13", expanded.product_code.tolist())
+                self.assertFalse(expanded.duplicated(["customer_id", "product_code"]).any())
+                self.assertEqual(relevant_products(db).loc["0"], 2)
+                self.assertEqual(expanded.target.sum(), 1)
+                scored = product_frame(db, "score", prefixes=["0"], expand_candidates=True)
+                self.assertEqual(set(scored.product_code), set(expanded.product_code))
+
+    def test_coverage_counts_purchases_outside_the_pool(self):
+        frame = pd.DataFrame({"customer_id": ["0", "0"], "product_code": ["a", "b"], "target": [1, 0]})
+        metrics, _ = validate_changes.measure(frame, [1., 0.], "product", pd.Series({"0": 2}))
+        self.assertEqual(metrics["purchase_coverage"], .5)
+        self.assertEqual(metrics["candidates_per_customer"], 2)
+
+    def test_scoring_uses_selected_model_and_retains_reasons(self):
+        frame = pd.DataFrame({"customer_id": ["a", "a", "b", "b"], "x": [1., 2., 3., 4.]})
+        with threadpool_limits(limits=1):
+            models = model.fit_models(frame[["x"]], [0, 0, 1, 1])
+            self.assertEqual(set(models), {"logreg", "boosting"})
+            for name in models:
+                bundle = model.build_bundle(models, frame, ["x"], {"x": "recent"}, name)
+                expected = models[name].predict_proba(frame[["x"]])[:, 1]
+                scores = model.ranking_scores(bundle, frame)
+                np.testing.assert_array_equal(scores, expected)
+                np.testing.assert_array_equal(model.display_scores(bundle, scores),
+                                              pd.Series(expected).rank(method="max", pct=True))
+                self.assertEqual(model.reasons(bundle, frame).tolist(), ["recent"] * 4)
+
+    def test_ranker_groups_keep_each_customer_week_separate(self):
+        frame = pd.DataFrame({"customer_id": ["b", "a", "a"], "product_code": ["x", "z", "y"],
+                              "x": [3., 2., 1.], "target": [0, 1, 0]})
+        X, y, groups = compare_rankers.grouped_week(frame, ["x"])
+        second = compare_rankers.grouped_week(frame.iloc[1:], ["x"])
+        self.assertEqual(X[:, 0].tolist(), [1., 2., 3.])
+        self.assertEqual(y.tolist(), [0, 1, 0])
+        self.assertEqual(np.concatenate([groups, second[2]]).tolist(), [2, 1, 2])
+
+    def test_ranker_blend_uses_percentiles_and_fixed_reference(self):
+        frame = pd.DataFrame({"customer_id": ["a", "a"], "product_code": ["x", "y"], "target": [1, 0]})
+        boosting, ranker = Mock(), Mock()
+        boosting.predict_proba.return_value = np.array([[.4, .6], [.5, .5]])
+        ranker.predict.return_value = np.array([-100., 100.])
+        reference = (np.array([.1, .2, .3, .4, .6]), np.array([-1., 0., 1.]))
+        with patch.object(compare_rankers, "FEATURES", []):
+            metrics, _ = compare_rankers.evaluate((boosting, ranker), frame, pd.Series({"a": 1}))
+            fixed, _ = compare_rankers.evaluate((boosting, ranker), frame, pd.Series({"a": 1}), reference)
+        self.assertEqual(metrics["boosting"]["map_at_k"], 1.)
+        self.assertEqual(metrics["lambdarank"]["map_at_k"], .5)
+        self.assertEqual(metrics["ensemble"]["map_at_k"], 1.)
+        self.assertEqual(fixed["ensemble"]["map_at_k"], .5)
+
+    def test_bootstrap_pairs_the_same_customers(self):
+        gain = bootstrap_difference(pd.Series({"a": .25, "b": .75}), pd.Series({"b": .5, "a": 0.}))
+        self.assertEqual(gain, {"difference": .25, "ci_low": .25, "ci_high": .25})
+
     def test_threshold_ignores_repeat_and_future_buyers(self):
         with duckdb.connect() as db:
             db.execute("""
@@ -103,9 +200,11 @@ class ModelTests(unittest.TestCase):
             db_path = Path(tmp) / "test.duckdb"
             model_path = Path(tmp) / "model.joblib"
             model_path.touch()
+            bundle = {"run_id": "new", "source_signature": "snapshot",
+                      "category": {"chosen": "boosting"}, "product": {"chosen": "logreg"}}
             with patch.object(run_ml.train, "DB_PATH", db_path), patch.object(run_ml.train, "MODEL_PATH", model_path), \
                     patch.object(run_ml, "source_signature", return_value="snapshot"), \
-                    patch.object(run_ml.joblib, "load", return_value={"run_id": "new", "source_signature": "snapshot"}):
+                    patch.object(run_ml.joblib, "load", return_value=bundle):
                 with duckdb.connect(str(db_path)) as db:
                     db.execute("CREATE SCHEMA gold")
                     for table in run_ml.MODEL_TABLES:
@@ -119,6 +218,8 @@ class ModelTests(unittest.TestCase):
                 with duckdb.connect(str(db_path)) as db:
                     db.execute("UPDATE gold.ml_run SET completed = true")
                 self.assertTrue(run_ml.up_to_date())
+                bundle["product"]["chosen"] = "retired"
+                self.assertFalse(run_ml.up_to_date())
 
     def test_failed_checks_roll_back_and_retry(self):
         with duckdb.connect() as db:

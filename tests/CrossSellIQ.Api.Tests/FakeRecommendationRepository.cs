@@ -62,7 +62,7 @@ public sealed class FakeRecommendationRepository : IRecommendationRepository
     public static readonly IReadOnlyList<ModelEvaluation> Evaluation =
     [
         new("test", new DateOnly(2020, 9, 16), "category", "baseline", 5, 63000, 0.20, 0.47, 0.68, 0.31, false),
-        new("test", new DateOnly(2020, 9, 16), "category", "ensemble", 5, 63000, 0.25, 0.55, 0.74, 0.40, true),
+        new("test", new DateOnly(2020, 9, 16), "category", "boosting", 5, 63000, 0.25, 0.55, 0.74, 0.40, true),
     ];
 
     private static readonly Dictionary<string, string[]> PurchasedByCustomer = new()

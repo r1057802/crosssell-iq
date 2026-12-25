@@ -96,11 +96,27 @@ jobs:
           az containerapp update \
             --name crossselliq \
             --resource-group rg-crossselliq \
-            --image ghcr.io/${{ github.repository_owner }}/crossselliq-api:${{ github.sha }}
+            --image ghcr.io/${{ github.repository_owner }}/crossselliq-api:${{ github.sha }} \
+            --output none
 
-      - name: Check that the deployed app is healthy
+      - name: Verify the new revision and public API
         run: |
-          APP_HOST=$(az containerapp show --name crossselliq --resource-group rg-crossselliq --query properties.configuration.ingress.fqdn --output tsv)
-          curl --fail --silent --show-error --retry 10 --retry-delay 10 --retry-all-errors "https://$APP_HOST/health"
+          expected="ghcr.io/${{ github.repository_owner }}/crossselliq-api:${{ github.sha }}"
+          set -o pipefail
+          for attempt in {1..30}; do
+            state=$(az containerapp show --name crossselliq --resource-group rg-crossselliq \
+              --query 'properties.{latest:latestRevisionName,ready:latestReadyRevisionName,image:template.containers[0].image,host:configuration.ingress.fqdn}' -o json)
+            if jq -e --arg image "$expected" '.image == $image and .ready != null and .latest == .ready' <<< "$state" > /dev/null; then
+              host=$(jq -er '.host' <<< "$state")
+              curl --fail --silent --show-error --max-time 90 --retry 3 --retry-all-errors "https://$host/health" | grep -qx Healthy
+              curl --fail --silent --show-error --max-time 90 "https://$host/api/model-evaluation" |
+                jq -e '[.[] | select(.chosen and .split == "test")] |
+                  any(.level == "category" and .k == 5) and any(.level == "product" and .k == 12)' > /dev/null
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "The expected revision did not become ready." >&2
+          exit 1
 
 

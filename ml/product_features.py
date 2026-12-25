@@ -21,6 +21,7 @@ TOP_POPULAR = 50
 TOP_AGE_GROUP = 30
 TOP_PER_TYPE = 10
 FAVOURITE_TYPES = 3
+TOP_AGE_PER_TYPE = 5
 
 PRODUCT_FEATURES = [
     "p_count",           # ln(1 + times the customer bought this product in the last 16 weeks)
@@ -163,7 +164,8 @@ def prepare_products(con, ref_date: date):
     )
 
 
-def product_frame(con, selection: str, prefixes: list[str] | None = None, sample_prefixes: str | None = None):
+def product_frame(con, selection: str, prefixes: list[str] | None = None, sample_prefixes: str | None = None,
+                  *, expand_candidates: bool = False):
     """Return the candidate products with features as a pandas DataFrame.
 
     selection:
@@ -182,6 +184,18 @@ def product_frame(con, selection: str, prefixes: list[str] | None = None, sample
         raise ValueError(f"Unknown selection: {selection}")
 
     con.execute(f"CREATE OR REPLACE TEMP TABLE sel AS SELECT customer_id FROM cust_feat WHERE {where}", params)
+    # Intersect two personal signals. Only past buyers contribute to the age-group ranks.
+    extra = f"""
+        UNION ALL
+        SELECT f.customer_id, t.product_code
+        FROM favourite f JOIN cust_age_group c USING (customer_id)
+        JOIN (
+            SELECT g.age_group, p.category, g.product_code
+            FROM age_group_prod g JOIN prod_feat p USING (product_code)
+            QUALIFY row_number() OVER (PARTITION BY g.age_group, p.category ORDER BY g.age_group_rank)
+                    <= {TOP_AGE_PER_TYPE}
+        ) t ON t.age_group = c.age_group AND t.category = f.category
+    """ if expand_candidates else ""
     con.execute(
         f"""
         CREATE OR REPLACE TEMP TABLE pcand AS
@@ -201,6 +215,7 @@ def product_frame(con, selection: str, prefixes: list[str] | None = None, sample
             JOIN age_group_prod g ON g.age_group = c.age_group AND g.age_group_rank <= {TOP_AGE_GROUP}
             UNION ALL
             SELECT f.customer_id, t.product_code FROM favourite f JOIN type_top t USING (category)
+            {extra}
         )
         """
     )

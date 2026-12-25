@@ -2,15 +2,17 @@
 
 **Nicolas Diaz Valencia** · Applied Data Intelligence · Thomas More
 
-**Cloud & Ops en Artificial Intelligence** · Academiejaar 2026–2027 · Stand op 21 december 2026
+**Cloud & Ops en Artificial Intelligence** · Academiejaar 2026–2027 · Stand op 25 december 2026
 
 [Live demo](https://crossselliq.salmonpond-b87be68e.germanywestcentral.azurecontainerapps.io/) · [Opdracht](Cloud%26Ops_INTRO.pdf) · [Handleiding](../README.md) · [Cloudarchitectuur](deployment.md)
 
 ## Mijn project in het kort
 
-**Welke vijf producttypes en welke twaalf producten zal een bestaande H&M-klant de komende zeven dagen waarschijnlijk kopen?** Met CrossSellIQ vergelijk ik een persoonlijke rangschikking met de populairste aankopen van de voorbije week. In de webapp kan ik voor dezelfde klant tussen beide methodes wisselen en de assistent vragen om bijvoorbeeld alleen sneakers te tonen.
+**Welke vijf producttypes en welke twaalf producten zal een bestaande H&M-klant de komende zeven dagen waarschijnlijk kopen?**
 
-Mijn eerste model voorspelde de aankoop van een nieuwe productgroep. Het vond in de top vijf nauwelijks meer aankopen dan een simpele populariteitslijst. Die uitkomst veranderde de richting van het project. [Bij milestone 4](#4-personalisatie-en-ai-assistent) staan de cijfers achter die beslissing.
+Ik vergelijk twee ranglijsten voor dezelfde klant. De eerste volgt wat de voorbije week populair was. De tweede houdt ook rekening met de eigen aankoopgeschiedenis. De assistent kan de lijst filteren of een aanbeveling toelichten.
+
+Bij de [test met 31.485 kopers](#resultaten-van-de-testweek) steeg het gemiddelde aandeel gekochte producten dat in de top twaalf stond van **5,77% naar 11,38%**. De [live demo](#voorbereiding-op-de-demo) laat zien wat dat verschil voor de rangschikking betekent.
 
 ## Planning en uitvoering
 
@@ -23,11 +25,11 @@ Mijn projectvoorstel werd goedgekeurd. De deadline voor het voorstel was 30 sept
 | [3. Azure en automatische deployment](#3-azure-en-automatische-deployment) | 4 dec | 20 nov | Publieke site, automatische deployment en kostenbewaking | [PR #16](https://github.com/r1057802/crosssell-iq/pull/16) |
 | [4. Personalisatie en AI-assistent](#4-personalisatie-en-ai-assistent) | 18 dec | 11 dec | Aanbevelingen op twee niveaus, vergelijking en assistent | [PR #22](https://github.com/r1057802/crosssell-iq/pull/22) |
 
-De documentatie van milestone 4 volgde op 13 december. De [controle van 21 december](#controle-na-de-milestones) staat apart omdat die na de deadline viel. Verderop staan de [leerbewijzen](#leerpaden-en-bewijs) en de [voorbereiding op de demo](#voorbereiding-op-de-demo).
+De documentatie van milestone 4 volgde op 13 december. Na de deadlines volgden de [correctie en publicatie op 21 december en de proeven van 24 en 25 december](#controle-na-de-milestones). Daarna bespreek ik mijn [persoonlijke eindreflectie](#persoonlijke-eindreflectie), de [leerbewijzen](#leerpaden-en-bewijs) en de [demo](#voorbereiding-op-de-demo).
 
 ### Planning en geschatte werktijd
 
-Voor de vier milestones samen schat ik **34 tot 43 uur** werk. Mijn oorspronkelijke planning vermeldt taken en deadlines. De geplande en bestede uren staan nergens volledig genoteerd. De Microsoft Learn-modules en de controle van 21 december vallen buiten deze schatting.
+Voor de vier milestones samen schat ik **34 tot 43 uur** werk. Mijn oorspronkelijke planning vermeldt taken en deadlines. De geplande en bestede uren staan nergens volledig genoteerd. De Microsoft Learn-modules en het werk na de milestones vallen buiten deze schatting.
 
 | Milestone | Oorspronkelijk plan | Werkdagen volgens de notities en projectbestanden | Geschatte tijd |
 |---|---|---|---:|
@@ -126,12 +128,12 @@ Ik wilde de toepassing bereikbaar maken via één publieke URL en geteste wijzig
 
 ### Twee aparte routes naar Azure
 
-| Onderdeel | Wat gebeurt er bij een wijziging? |
+| Onderdeel | Werkwijze bij milestone 3 |
 |---|---|
-| Applicatie | GitHub Actions bouwt en test de code. Na een merge naar `main` publiceert de workflow het image in GitHub Container Registry. Azure Container Apps start de versie met de bijbehorende commitcode. De workflow controleert daarna `/health`. |
-| Data | De pipeline draait lokaal. Het exportscript vergelijkt de aantallen per Gold-tabel met de bron. Ik upload de export naar een private Azure Files-share en herstart de revisie. De API heeft alleen leestoegang. |
+| Applicatie | Na een merge naar `main` bouwde en testte GitHub Actions de code, publiceerde het image in GitHub Container Registry en rolde het uit naar Azure Container Apps. Daarna controleerde de workflow `/health`. |
+| Data | Ik draaide de pipeline lokaal, vergeleek bij de export de aantallen per Gold-tabel met de bron, uploadde de database naar Azure Files en herstartte de revisie. De API las het bestand via een alleen-lezenkoppeling. |
 
-Dat onderscheid werd belangrijk toen ik nieuwe tabellen toevoegde. De oude applicatie kon de extra tabellen negeren. De nieuwe versie had ze nodig. Daarom zette ik eerst de bijgewerkte database klaar en publiceerde ik daarna de code.
+Bij de uitbreiding met modeltabellen zette ik eerst de bijgewerkte database klaar. De oude applicatie kon de extra tabellen negeren en de nieuwe had ze nodig. Voor volgende updates staat er sinds 25 december een [procedure met aparte bestandsversies](deployment.md#updating-the-database-in-the-cloud) klaar. De controle daarvan staat bij [sessie 22](#wat-er-op-25-december-online-stond).
 
 ### Drie problemen bij de eerste deployment
 
@@ -143,7 +145,7 @@ Dat onderscheid werd belangrijk toen ik nieuwe tabellen toevoegde. De oude appli
 
 ### Kosten en beschikbaarheid
 
-De app kan terugschalen naar nul actieve containers. Bij verkeer draait maximaal één container met 0,5 vCPU en 1 GiB geheugen. Bij weinig verkeer bespaart dit rekentijd. Het eerste bezoek kan daardoor langer duren. Ik stelde een maandelijks budget van 10 in de facturatievaluta van het abonnement in. Bij 50%, 80% en 100% volgt een e-mail. Het budget stopt de resources niet. De opslagshare heeft een quotum van 1 GB.
+De app schaalt tussen nul en één actieve container met 0,5 vCPU en 1 GiB geheugen. Dat bespaart rekentijd bij weinig verkeer. Het eerste bezoek kan daardoor langer duren. Ik stelde een maandbudget van 10 in de facturatievaluta van het abonnement in. Bij 50%, 80% en 100% volgt een e-mail. De resources blijven draaien als het budget bereikt is. De opslagshare had op 25 december een quotum van 1 GiB.
 
 **Bewijs**
 
@@ -157,7 +159,7 @@ Ik wilde voor twee klanten verschillende aanbevelingen kunnen tonen, het model v
 |---|---|---|---|
 | 12 | 20 nov, avond | Categorieën concreter maken | Ik voegde de vijf populairste producten per categorie toe. Met `product_code` telde ik de kleuren van hetzelfde artikel samen. |
 | 13 | 21 nov | De modelaanpak plannen | Ik controleerde de productlijsten op de website en werkte de eerste opzet uit voor een chronologische evaluatie en de assistent. |
-| 14 | 29 nov | Controleren wat al op GitHub stond | Ik vergeleek de export met de tabellen die de API gebruikt, bewaarde de Gold-notebookuitvoer en vulde het logboek aan met de leerbewijzen. |
+| 14 | 29 nov | Controleren wat al op GitHub stond | Ik vergeleek de export met de tabellen die de API gebruikt, controleerde de resultaten van het Gold-notebook en vulde het logboek aan met de leerbewijzen. |
 | 15 | 4 en 5 dec | De eerste persoonlijke aanbevelingen bouwen | Ik trainde een eerste model voor nieuwe productgroepen binnen 30 dagen. De winst tegenover populariteit was klein. De assistent had nog geen werkende API-sleutel. |
 | 16 | 10 dec | Onderzoeken waarom het model zo weinig toevoegde | Ik vergeleek productgroepen en producttypes, wijzigde de vraag en trainde voor beide niveaus met vier opeenvolgende validatieweken. |
 | 17 | 11 dec | De baseline, modellen en assistent publiceren | Ik uploadde eerst de Gold-export van ongeveer 667 MB. Daarna volgden de baseline, de gepersonaliseerde versie en de oplossing voor de Gemini-fout. Ik controleerde beide modi en stelde de assistent een vraag op de live site. |
@@ -171,7 +173,7 @@ Een productgroep zoals schoenen is breed. Bij een fijnere indeling kan het model
 
 Op 10 december koos ik voor **de volgende aankoop binnen zeven dagen**. Iemand die al een trui kocht, kan opnieuw een trui kopen. Dat gedrag was uitgesloten in de oorspronkelijke vraag. De naam CrossSellIQ bleef behouden.
 
-In het bijgewerkte [Gold-notebook](../notebooks/03_gold.ipynb) slaagden alle 14 controles voor de nieuwe indeling. De uitvoer toont 73 producttypes, 12 voorbeeldklanten en 12 producten voor de algemene populariteitslijst. De 43 controles uit oktober hadden nog betrekking op de drie lagen van de eerste versie.
+Bij uitvoering van het [Gold-notebook](../notebooks/03_gold.ipynb) slaagden de 14 controles voor de nieuwe indeling. Ik telde 73 producttypes, 12 voorbeeldklanten en 12 producten voor de algemene populariteitslijst. Van die 12 klanten hebben er 9 voorspellingen op beide niveaus. Alleen die 9 verschijnen in de app. De notebooks bevatten de controlecode en zijn zonder uitvoer opgeslagen.
 
 ### Hoe ik de lijsten maak en vergelijk
 
@@ -179,12 +181,52 @@ Voor de API is een product één `product_code`. De kleuren van dezelfde trui te
 
 1. **Baseline.** Ik tel het aantal verschillende kopers per type en product in de zeven dagen vóór de voorspelling. Elke klant krijgt dezelfde rangschikking.
 2. **Personalisatie.** Het model gebruikt onder meer hoe vaak en hoe recent iemand iets kocht, de populariteit in de leeftijdsgroep en de voorkeur voor bepaalde producttypes. Voor producten maak ik eerst een kandidatenlijst uit recente aankopen en populaire producten in het algemeen, binnen de leeftijdsgroep en binnen favoriete types.
-3. **Modelkeuze.** Ik vergelijk logistische regressie, een beslisboom, gradient boosting en een combinatie van de drie. Elke ronde gebruikt acht trainingsweken gevolgd door één validatieweek. De vier validatieweken starten op 19 en 26 augustus en op 2 en 9 september 2020. De hoogste gemiddelde MAP bepaalt per niveau de keuze.
+3. **Modelkeuze.** Elke ronde gebruikt acht trainingsweken gevolgd door één validatieweek. De vier validatieweken starten op 19 en 26 augustus en op 2 en 9 september 2020. De hoogste gemiddelde MAP bepaalt per niveau de keuze. Het [modeloverzicht](../README.md#model-status) geeft per model de rol in de app en de experimenten.
 4. **Evaluatie.** Ik vergelijk de ranglijsten met de aankopen van 16 tot en met 22 september 2020. Producten buiten de kandidatenlijst blijven meetellen als gemiste aankopen. De test meet welke producttypes en producten kopende klanten kozen. Of een klant überhaupt zou kopen, is een andere vraag.
 
-### Resultaten na de correctie van 21 december
+### Wat ging er mis en hoe loste ik dat op?
 
-Voor deze lokale run telde ik per week alleen kopers mee die vóór de referentiedatum bekend waren bij de selectie van producttypes. Over de vier validatieweken haalde gradient boosting de hoogste gemiddelde MAP op beide niveaus. Bij producttypes was dat 0,3183 tegenover 0,2840 voor populariteit. Bij producten was dat 0,0518 tegenover 0,0186.
+- **Geheugen.** Bij een eerste poging gebruikte de pc 10 tot 12 GB en begon hij naar schijf uit te wijken. Ik stelde de geheugenlimiet van DuckDB in op 3 GB en gebruikte voor training en validatie een vaste steekproef van één achtste van de klanten. De selectie op het eerste teken van de klantcode maakt de proef herhaalbaar.
+- **Opslag.** Een nieuwe productcategorie paste niet in het `ENUM` dat DuckDB uit de eerste trainingsweek had afgeleid. Ik schreef de categorieën daarna als `VARCHAR` weg en bewaarde het model vóór het schrijven van de tabellen.
+- **Uitleg.** Een score van 0,98 betekent dat het item hoger scoort dan ongeveer 98% van de referentiekandidaten. Dat is geen aankoopkans. De reden bij een aanbeveling komt uit logistische regressie en is een benadering van de rangschikking van gradient boosting.
+- **Assistent.** De eerste live vraag gaf een `502`. Het ingestelde Gemini-model was voor de gebruikte sleutel niet beschikbaar. Via `Agent__Model` kon ik overschakelen naar `gemini-3.5-flash-lite` en de vraag opnieuw testen. De sleutel staat als geheim in Azure. De assistent kan aanbevelingen ophalen, ze filteren, een item uitleggen of de evaluatiematen opvragen.
+
+**Bewijs**
+
+[Kenmerken voor types](../ml/features.py) · [Kandidaten voor producten](../ml/product_features.py) · [Training](../ml/train.py) · [Evaluatie](../ml/evaluation.py) · [Agentfuncties](../src/CrossSellIQ.Api/Services/AgentTools.cs) · [PR #20](https://github.com/r1057802/crosssell-iq/pull/20) · [PR #21](https://github.com/r1057802/crosssell-iq/pull/21) · [PR #23](https://github.com/r1057802/crosssell-iq/pull/23)
+
+## Controle na de milestones
+
+### Sessie 19 · 21 december 2026 · Lokale verbeteringen
+
+De opdracht voor deze sessie was nagaan of de historische selectie klopte, wat er na een onderbroken modelrun zou gebeuren en of de demo de juiste gegevens toonde.
+
+| Bevinding | Wijziging | Controle |
+|---|---|---|
+| De grens van 5.000 unieke kopers werd voor alle weken berekend met de volledige dataset. Zo telden latere aankopen mee bij de selectie van types. | Voor elke referentiedatum tellen alleen eerdere kopers mee. Dezelfde selectie geldt voor kenmerken, kandidaten en aankoopdoelen. | Op 24 juni 2020 voldeden 69 types aan de grens. Op de scoredatum van 23 september waren het er 73. |
+| Een onderbroken run kon een nieuw model combineren met oude aanbevelingen. | Het modelbestand en de database delen een run-ID. De aanbevelingen krijgen pas na de controles de status voltooid. | Een test simuleerde een fout bij het opslaan. Een tweede test controleerde dat een onvolledige run de vorige export ongemoeid laat. |
+| De healthcheck controleerde alleen de populariteitstabel. | De API controleert alle negen tabellen en de geselecteerde testresultaten op beide niveaus. | De tests behandelen ontbrekende en lege tabellen en een onvoltooide run. |
+| De assistent kon vrije tekst van Gemini als antwoord doorgeven. | Gemini kiest de functie en de filters. De server gebruikt de geselecteerde klant en stelt het antwoord samen met de resultaten uit de API. | Geautomatiseerde tests met een gesimuleerde Gemini-respons controleerden de klantkeuze, foutafhandeling en ongefundeerde tekst. |
+| Drie van de twaalf voorbeeldklanten kregen alleen de populariteitslijst. | De keuzelijst en Shuffle gebruiken uitsluitend klanten met voorspellingen voor beide niveaus. Dezelfde voorwaarde geldt voor handmatig ingevoerde klantcodes. | Voor alle negen geschikte voorbeelden toonde de webpagina vijf producttypes en twaalf producten. De drie overige codes werden in beide standen geweigerd. |
+| Een aanvraag van meer dan 16 KiB aan de assistent gaf HTTP 500. | De foutafhandeling behoudt nu de status 413 van de webserver. | Een test met Kestrel en een aparte controle op de draaiende lokale app gaven beide HTTP 413. |
+
+#### Lokale controle
+
+De lokale run startte om 14.59 uur. Het modelbestand werd om 16.19 uur opgeslagen en de database om 17.21 uur bijgewerkt. De run kreeg de status voltooid. Voor 1.360.868 klanten zijn er 6.804.340 aanbevelingen voor producttypes en 16.330.416 voor producten. De aantallen in alle negen tabellen van de Gold-export kwamen overeen met de bron.
+
+Lokaal slaagden 74 .NET-tests en 7 Python-tests. Daarnaast heb ik de assistent via de lokale API met de echte Gemini-dienst gecontroleerd. Voor dezelfde klant bleven bij een minimumscore van 0,8 alle zeventien aanbevelingen over. Bij 0,99 bleef er één over. Gemini koos beide keren de filterfunctie. De namen en scores kwamen overeen met de aanbevelingen uit de API.
+
+Ook na de correctie blijft er een beperking. Het klantenbestand bevat één momentopname. Ik kan aankopen per historische week afbakenen, maar ik kan niet voor elke week reconstrueren welke leeftijd toen in het klantprofiel stond.
+
+Vóór de publicatie gaf de publieke API nog twaalf voorbeeldklanten en een MAP@5 van 0,3362 voor producttypes. Die twee waarden gebruikte ik om na de publicatie te controleren of de wijzigingen ook online zichtbaar waren.
+
+**Bewijs**
+
+[Python-tests](../tests/test_pipeline_ml.py) · [Healthchecks](../tests/CrossSellIQ.Api.Tests/HealthTests.cs) · [Agenttests](../tests/CrossSellIQ.Api.Tests/AgentTests.cs) · [Klantselectie](../tests/CrossSellIQ.Api.Tests/RecommendationsApiTests.cs) · [Webpagina](../src/CrossSellIQ.Api/wwwroot/index.html)
+
+#### Resultaten van de testweek
+
+Gradient boosting won op beide niveaus. Over de vier validatieweken bedroeg de gemiddelde MAP@5 voor producttypes 0,3183 tegenover 0,2840 voor populariteit. Voor producten was de gemiddelde MAP@12 0,0518 tegenover 0,0186.
 
 De tabel toont de aparte testweek van 16 tot en met 22 september 2020 met **31.485 kopende klanten**. Ik berekende de verschillen vóór het afronden. Precision@1 is gelijk aan MAP@1 en heeft hier hetzelfde interval.
 
@@ -202,57 +244,85 @@ Precision geeft aan welk deel van de aanbevelingen de klant kocht. Recall geeft 
 
 Bij 92,5% van de klanten met voorspellingen stond Sweater of Trousers bovenaan. Daarom kijk ik bij het vergelijken van twee klanten ook naar de volgorde van de concrete producten.
 
-### Wat ging er mis en hoe loste ik dat op?
+De webapp toont de voorspelling voor 23 tot en met 29 september 2020. De aankoopgegevens stoppen op 22 september. Daarom toon ik de kwaliteit op de eerdere testweek en gebruik ik de latere voorspelling om de werking te demonstreren.
 
-- **Geheugen.** Bij een eerste poging gebruikte de pc 10 tot 12 GB en begon hij naar schijf uit te wijken. Ik stelde de geheugenlimiet van DuckDB in op 3 GB en gebruikte voor training en validatie een vaste steekproef van één achtste van de klanten. De selectie op het eerste teken van de klantcode maakt de proef herhaalbaar.
-- **Opslag.** Een nieuwe productcategorie paste niet in het `ENUM` dat DuckDB uit de eerste trainingsweek had afgeleid. Ik schreef de categorieën daarna als `VARCHAR` weg en bewaarde het model vóór het schrijven van de tabellen.
-- **Uitleg.** Een score van 0,98 betekent dat het item hoger scoort dan ongeveer 98% van de referentiekandidaten. Dat is geen aankoopkans. De reden bij een aanbeveling komt uit logistische regressie en is een benadering van de rangschikking van gradient boosting.
-- **Assistent.** De eerste live vraag gaf een `502`. Het ingestelde Gemini-model was voor de gebruikte sleutel niet beschikbaar. Via `Agent__Model` kon ik overschakelen naar `gemini-3.5-flash-lite` en de vraag opnieuw testen. De sleutel staat als geheim in Azure. De assistent kan aanbevelingen ophalen, ze filteren, een item uitleggen of de evaluatiematen opvragen.
+### Sessie 20 · 21 december 2026 · Publicatie en controle op Azure
 
-**Bewijs**
+Mijn doel was om de nieuwe webpagina en de gecorrigeerde voorspellingen samen online te krijgen. De Gold-export staat op de private Azure Files-share. De code kwam via [pull request #24](https://github.com/r1057802/crosssell-iq/pull/24) op `main`. In [GitHub Actions](https://github.com/r1057802/crosssell-iq/actions/runs/50854942449) slaagden alle drie de stappen. De workflow bouwde en testte de toepassing, publiceerde het Docker-image en rolde het uit naar Azure Container Apps.
 
-[Kenmerken voor types](../ml/features.py) · [Kandidaten voor producten](../ml/product_features.py) · [Training](../ml/train.py) · [Evaluatie](../ml/evaluation.py) · [Agentfuncties](../src/CrossSellIQ.Api/Services/AgentTools.cs) · [PR #20](https://github.com/r1057802/crosssell-iq/pull/20) · [PR #21](https://github.com/r1057802/crosssell-iq/pull/21) · [PR #23](https://github.com/r1057802/crosssell-iq/pull/23)
+Na de merge leek de website nog de oude versie te tonen. Daarom controleerde ik de actieve revisie, de antwoorden van de API en de bestanden die de browser ophaalde.
 
-## Controle na de milestones
+| Controle | Resultaat op 21 december |
+|---|---|
+| Versie op Azure | Revisie `crossselliq--0000015` gebruikte het image van [commit `a8258e9`](https://github.com/r1057802/crosssell-iq/commit/a8258e9a3853373622c59fc8655e61f5e70e4866) en ontving 100% van het verkeer. |
+| [Healthcheck](https://crossselliq.salmonpond-b87be68e.germanywestcentral.azurecontainerapps.io/health) | De API gaf HTTP 200 en `Healthy`. |
+| [Modelresultaten](https://crossselliq.salmonpond-b87be68e.germanywestcentral.azurecontainerapps.io/api/model-evaluation) | De MAP@5 voor producttypes was 0,3353, gelijk aan de gecorrigeerde lokale meting. |
+| [Webpagina](https://crossselliq.salmonpond-b87be68e.germanywestcentral.azurecontainerapps.io/) | Een nieuwe browsersessie toonde *Next purchase forecast*, de knop Shuffle en negen voorbeeldklanten. De geselecteerde klant kreeg vijf producttypes en twaalf producten. |
 
-**Sessie 19 · 21 december 2026 · Lokale verbeteringen**
+De HTML, CSS en JavaScript die de browser ophaalde, kwamen overeen met de lokale bestanden. Daarmee was de nieuwe versie bevestigd. Waarom de eerdere browsersessie nog de oude pagina leek te tonen, kon ik niet met zekerheid vaststellen.
 
-De opdracht voor deze sessie was nagaan of de historische selectie klopte, wat er na een onderbroken modelrun zou gebeuren en of de demo de juiste gegevens toonde.
+### Sessie 21 · 24 december 2026 · LambdaRank voor producten
 
-| Bevinding | Wijziging | Controle |
-|---|---|---|
-| De grens van 5.000 unieke kopers werd voor alle weken berekend met de volledige dataset. Zo telden latere aankopen mee bij de selectie van types. | Voor elke referentiedatum tellen alleen eerdere kopers mee. Dezelfde selectie geldt voor kenmerken, kandidaten en aankoopdoelen. | Op 24 juni 2020 voldeden 69 types aan de grens. Op de scoredatum van 23 september waren het er 73. |
-| Een onderbroken run kon een nieuw model combineren met oude aanbevelingen. | Het modelbestand en de database delen een run-ID. De aanbevelingen krijgen pas na de controles de status voltooid. | Een test simuleerde een fout bij het opslaan. Een tweede test controleerde dat een onvolledige run de vorige export ongemoeid laat. |
-| De healthcheck controleerde alleen de populariteitstabel. | De API controleert alle negen tabellen en de geselecteerde testresultaten op beide niveaus. | De tests behandelen ontbrekende en lege tabellen en een onvoltooide run. |
-| De assistent kon vrije tekst van Gemini als antwoord doorgeven. | Gemini kiest de functie en de filters. De server gebruikt de geselecteerde klant en stelt het antwoord samen met de resultaten uit de API. | Geautomatiseerde tests met een gesimuleerde Gemini-respons controleerden de klantkeuze, foutafhandeling en ongefundeerde tekst. |
-| Drie van de twaalf voorbeeldklanten kregen alleen de populariteitslijst. | De keuzelijst en Shuffle gebruiken uitsluitend klanten met voorspellingen voor beide niveaus. Dezelfde voorwaarde geldt voor handmatig ingevoerde klantcodes. | Voor alle negen geschikte voorbeelden toonde de webpagina vijf producttypes en twaalf producten. De drie overige codes werden in beide standen geweigerd. |
-| Een aanvraag van meer dan 16 KiB aan de assistent gaf HTTP 500. | De foutafhandeling behoudt nu de status 413 van de webserver. | Een test met Kestrel en een aparte controle op de draaiende lokale app gaven beide HTTP 413. |
+De run van 21 december vergeleek ook een losse beslisboom en het gemiddelde van drie modellen. Beide zijn inmiddels uit de reguliere training gehaald. In deze proef combineer ik twee modellen. Het [modeloverzicht](../README.md#model-status) laat zien welke aanpak de live app gebruikt.
 
-**Stand van de controle**
+Voor de top 12 producten is gradient boosting opnieuw getraind op dezelfde kandidaten als LambdaRank. De combinatie van 75% gradient boosting en 25% LambdaRank scoorde in alle vier de validatieweken hoger op MAP@12 dan gradient boosting alleen. Het gemiddelde steeg van 0,051372 naar 0,051598.
 
-De lokale run startte om 14.59 uur. Het modelbestand werd om 16.19 uur opgeslagen en de database om 17.21 uur bijgewerkt. De run kreeg de status voltooid. Voor 1.360.868 klanten zijn er 6.804.340 aanbevelingen voor producttypes en 16.330.416 voor producten. De aantallen in alle negen tabellen van de Gold-export kwamen overeen met de bron.
+Op dezelfde historische testweek steeg MAP@12 binnen deze proef van 0,056031 naar 0,056291. De winst van 0,000259 heeft een 95%-bootstrapinterval van −0,000070 tot +0,000597. Dat interval bevat nul en recall@12 daalde van 11,54% naar 11,51%. Daarom blijft LambdaRank een apart experiment. De proef is te herhalen met `ml/compare_rankers.py`.
 
-Lokaal slaagden 74 .NET-tests en 7 Python-tests. Daarnaast heb ik de assistent via de lokale API met de echte Gemini-dienst gecontroleerd. Voor dezelfde klant bleven bij een minimumscore van 0,8 alle zeventien aanbevelingen over. Bij 0,99 bleef er één over. Gemini koos beide keren de filterfunctie. De namen en scores kwamen overeen met de aanbevelingen uit de API.
+[Vergelijkingsscript](../ml/compare_rankers.py) · [Volledige resultaten en commando’s](../README.md#optional-local-lambdarank-comparison)
 
-Ook na de correctie blijft er een beperking. Het klantenbestand bevat één momentopname. Ik kan aankopen per historische week afbakenen, maar ik kan niet voor elke week reconstrueren welke leeftijd toen in het klantprofiel stond.
+### Sessie 22 · 25 december 2026 · Personalisatie en controle van de publicatie
 
-Op de publieke site waren de eerdere resultaten nog zichtbaar. Bij een eerste aanvraag voor `/health` verliep de wachttijd van 30 seconden. De volgende aanvraag gaf HTTP-status `200` met als antwoord `Healthy`. Dat maakt het nuttig om voor de demo zowel de healthcheck als een aanbeveling te openen.
+Ik vergeleek drie manieren om producttypes te rangschikken. Per validatiedatum gebruikte ik de vier voorafgaande trainingsweken. Zo kon ik de acht opgeslagen weken hergebruiken. De toepassing gebruikt acht trainingsweken per ronde. De nieuwe proef liet de testweek van 16 september buiten beschouwing.
 
-**Bewijs**
+| Producttypes | Gemiddelde MAP@5 | Gemiddelde recall@5 | Aandeel van de twee meest voorkomende eerste keuzes |
+|---|---:|---:|---:|
+| Gradient boosting | 0,31923 | 48,51% | 82,10% |
+| LambdaRank | 0,32438 | 48,91% | 80,72% |
+| 75% gradient boosting en 25% LambdaRank | 0,32105 | 48,69% | 82,40% |
 
-[Python-tests](../tests/test_pipeline_ml.py) · [Healthchecks](../tests/CrossSellIQ.Api.Tests/HealthTests.cs) · [Agenttests](../tests/CrossSellIQ.Api.Tests/AgentTests.cs) · [Klantselectie](../tests/CrossSellIQ.Api.Tests/RecommendationsApiTests.cs) · [Webpagina](../src/CrossSellIQ.Api/wwwroot/index.html)
+LambdaRank behaalde in elk van de vier weken de hoogste MAP@5. De laatste kolom meet per week hoe vaak de twee meest gekozen types samen op plaats één staan bij de kopers uit de validatiesteekproef. Het cijfer van 92,5% bij de [testresultaten](#resultaten-van-de-testweek) gaat over alle klanten met voorspellingen op een andere datum. Een volgende vergelijking met acht trainingsweken per ronde moet uitwijzen of LambdaRank zijn voorsprong behoudt.
 
-## Leerpunten uit de sessies
+In de week van 9 september vergeleek ik ook andere aanpassingen bij dezelfde 8.228 kopers.
 
-Deze voorbeelden komen uit de oorspronkelijke notities over het testen van de API, de eerste deployment en de modelkeuze.
+- **Producttypes.** Het aandeel per type in de volledige aankoopgeschiedenis en in de laatste 28 dagen verhoogde MAP@5 van 0,34123 naar 0,34472. De twee populairste eerste keuzes kwamen wel vaker terug, van 82,12% naar 86,16%.
+- **Producten.** Voor elk van de drie favoriete producttypes kwamen maximaal vijf populaire producten uit de leeftijdsgroep in aanmerking. Na het verwijderen van dubbels steeg de gemiddelde lijst van 79,18 naar 79,74 producten. Het aandeel van de gekochte producten dat in de kandidatenlijst zat, steeg van 21,78% naar 21,89%. MAP@12 daalde licht van 0,05446 naar 0,05442.
+- **Meer trainingsklanten.** Met dezelfde extra kandidaten en 18,75% in plaats van 12,5% van de trainingsklanten kwam MAP@12 op 0,05508. Het 95%-interval van het verschil met de oorspronkelijke variant liep van −0,00046 tot +0,00165. De proef onderbouwt nog geen definitieve overstap.
+- **Belang van kenmerken.** Bij 500 validatieklanten per niveau verwisselde ik telkens één kenmerk willekeurig tussen de kandidaten, drie keer per kenmerk. De gemiddelde MAP daalde het meest bij de populariteit van het producttype in de voorbije week en bij het aantal dagen sinds de laatste aankoop van het concrete product. Dit geeft aan waarop de opnieuw getrainde modellen in deze proef steunen.
 
-**Hetzelfde resultaat kan twee oorzaken hebben.** De 506 klanten met alleen `Unknown` maakten duidelijk waarom ik de eerste melding op de webpagina moest aanpassen. Sindsdien maak ik bij de aanbevelingen onderscheid tussen een onbekende klant en een bestaande klant zonder bruikbare aankoopgeschiedenis.
+#### Wat er op 25 december online stond
 
-**Een nieuwe werkbranch bespaart extra merges.** Op 12 november gebruikte ik meerdere pull requests om dezelfde wijzigingen op twee branches te krijgen. Voor de volgende milestone werkte ik eerst `main` bij en maakte ik van daaruit een nieuwe branch.
+De drie notebooks draaiden op een afzonderlijke databasekopie. Alle 47 datacontroles, 13 Python-tests en 74 .NET-tests slaagden. GitHub en de actieve Azure-revisie verwezen nog naar de versie van 21 december. De publieke API gaf negen voorbeeldklanten en dezelfde gekozen testscores als de lokale export. De experimenten hebben de gepubliceerde voorspellingen dus niet gewijzigd.
 
-**Ook de data kan een deployment doen mislukken.** Bij de onderbroken upload werkte de code nog, maar de database op de share was onvolledig. Na het herstel controleerde ik zowel de status van de app als de aanbevelingen. Die twee controles heb ik ook in de voorbereiding van mijn demo opgenomen.
+Zonder `-Publish` controleert het nieuwe script de actieve versie, de beschikbare ruimte, de gezondheid van de API, de voorbeeldklanten en de gekozen testscores. Met `-Publish` krijgt de export een eigen bestandsnaam. Het script controleert de teruggedownloade kopie vóór het databasepad verandert. Bij een simulatie met een beschadigde kopie bleef het oorspronkelijke pad actief. De publicatiestap zelf is nog niet op Azure uitgevoerd.
 
-**De baseline hielp me de vraag te verbeteren.** Bij productgroepen haalde populariteit al bijna 96% recall in de top vijf. Daarom onderzocht ik eerst wat er gebeurde als ik de groepen verfijnde. De stap naar concrete producten maakte ook zichtbaar hoeveel aankopen al buiten de kandidatenlijst vielen, nog vóór het model ze kon rangschikken.
+[Validatiecode](../ml/validate_changes.py) · [Controle en publicatie van Gold](deployment.md#updating-the-database-in-the-cloud)
+
+## Persoonlijke eindreflectie
+
+### Waarom ik mijn onderzoeksvraag heb aangepast
+
+Een van de belangrijkste momenten in dit project was toen ik mijn eerste model vergeleek met een simpele lijst van populaire productgroepen. Mijn model haalde een recall@5 van 95,57%. Op het eerste gezicht leek dat een heel goed resultaat. Maar met de populariteitslijst kwam ik al aan 95,46%. Wat had ik dan eigenlijk gewonnen door een persoonlijk model te trainen?
+
+Dat verschil van 0,11 procentpunt deed me opnieuw naar de vraag kijken. Met een brede groep zoals schoenen kon ik al snel juist zitten. Voor een klant maakt het wel degelijk uit of ik sneakers of laarzen voorstel. Bovendien sloot ik een nieuwe aankoop uit zodra iemand al iets uit die groep had gekocht. Daarom ben ik overgestapt naar *Next Purchase Prediction*. Ik voorspel welke producttypes en concrete producten een klant de komende zeven dagen waarschijnlijk koopt. Ook een herhaalaankoop telt mee.
+
+### Wat ik leerde door fouten uit te zoeken
+
+Bij 506 klanten was de lijst met eerder gekochte productgroepen leeg. Toch hadden ze allemaal iets gekocht. Hun artikelen vielen onder `Unknown`. Als ik alleen naar de lege lijst had gekeken, had ik op de website ten onrechte gezegd dat deze klanten nog nooit iets hadden gekocht. Sindsdien kijk ik bij een leeg resultaat eerst welke gegevens er onderweg zijn weggevallen.
+
+Op Azure moest ik op een gelijkaardige manier zoeken. Een upload van de database stopte bij 9,9% en de app las een onvolledig bestand. Bij de laatste publicatie leek de website nog de oude versie te tonen. Toen kon ik gerichter controleren wat er online stond. Ik vergeleek de GitHub-commit met de actieve Azure-versie en controleerde daarna het aantal voorbeeldklanten en de modelscore. Zo kon ik aantonen dat zowel de nieuwe code als de nieuwe gegevens online stonden.
+
+### Wat ik nu anders zou aanpakken
+
+Ik zou vroeger testen of elke voorspelling alleen informatie uit het verleden gebruikt. De aankoopdatums waren chronologisch opgesplitst, maar bij de selectie van producttypes telden aanvankelijk ook latere kopers mee. Die fout zat al in de voorbereiding van de data. Bij een volgend project zou ik meteen testen wat er gebeurt als een producttype pas een week later de grens van 5.000 kopers bereikt.
+
+Ook mijn planning kan beter. Ik kan uit mijn commits nog afleiden wanneer ik aan bepaalde onderdelen werkte, maar ze vertellen me niet hoeveel tijd ik aan één fout besteedde. Ik zou per sessie vooraf mijn taak en tijdsinschatting opschrijven en achteraf kort noteren wat lukte, waar ik vastliep en hoeveel tijd ik zelf werkte. Een model dat twee uur draait, vraagt geen twee uur van mijn aandacht.
+
+### Wat ik uit het eindresultaat meeneem
+
+Voor concrete producten steeg de gemiddelde recall@12 van 5,77% naar 11,38%. Dat is bijna een verdubbeling, maar de meeste gekochte producten ontbraken nog steeds in de top twaalf. Een model kan een product pas bovenaan zetten als het dat product ook te zien krijgt.
+
+Op 25 december heb ik daarom extra kandidaten uit de leeftijdsgroep en de favoriete producttypes getest. In die validatieweek steeg het aandeel aankopen in de kandidatenlijst van 21,78% naar 21,89%, terwijl MAP@12 licht daalde. De open vraag is nu welke aankopen nog ontbreken en hoe die producten ook hoog genoeg in de top twaalf kunnen komen.
 
 ## Leerpaden en bewijs
 
@@ -286,16 +356,52 @@ De tweede reeks bevat ook het onderdeel over Microsoft Copilot.
 
 </details>
 
+### Technisch bewijs
+
+Deze beelden zijn op 25 december 2026 vastgelegd. De drie beelden van de webapp staan bij de [demo](#voorbereiding-op-de-demo).
+
+<details>
+<summary>GitHub Actions en Azure-budget bekijken</summary>
+
+De [workflow van 21 december](https://github.com/r1057802/crosssell-iq/actions/runs/50854942449) voltooide alle drie de jobs voor commit `a8258e9`. GitHub gaf bij de deployment een waarschuwing over de Node.js-versie van `azure/login@v2`.
+
+![Geslaagde build, publicatie en deployment met één waarschuwing](images/workflow-azure.png)
+
+De volgende afbeelding toont de gefilterde JSON-uitvoer van Azure CLI. Het maandbudget bedraagt 10 in de facturatievaluta van het abonnement. Alle drie de waarschuwingen staan aan. De opdracht laat abonnementsgegevens en e-mailadressen weg.
+
+```powershell
+az consumption budget show --budget-name budget-crossselliq --query "{amount:amount,period:timeGrain,thresholds:notifications.*.threshold,enabled:notifications.*.enabled}" --only-show-errors --output json
+```
+
+![Azure CLI toont een maandbudget van 10 met actieve drempels op 50%, 80% en 100%](images/azure-budget-cli.png)
+
+</details>
+
 ## Voorbereiding op de demo
 
-De nieuwe Gold-export is lokaal getest. Voor de volgende publicatie upload ik die naar de private share en herstart ik de revisie. Na de deployment controleer ik de publieke versie opnieuw, inclusief de klantselectie en een echte vraag aan Gemini.
+Ik open de [webapp](https://crossselliq.salmonpond-b87be68e.germanywestcentral.azurecontainerapps.io/) vooraf zodat de container tijd heeft om op te starten. Deze stappen horen bij de versie die ik op 25 december heb gecontroleerd.
 
-| Tijdens de demo | Wat ik laat zien |
-|---|---|
-| 1. Eén klant, twee methodes | Ik open de [webapp](https://crossselliq.salmonpond-b87be68e.germanywestcentral.azurecontainerapps.io/), kies een voorbeeldklant en vergelijk de persoonlijke lijst met de baseline. |
-| 2. Twee klanten, dezelfde methode | Ik wissel van klant en kijk welke producten en posities veranderen. De populariteitslijst blijft gelijk. |
-| 3. Een gerichte vraag | Ik vraag de assistent om alleen aanbevelingen met een score boven 0,8 te tonen. Ik vergelijk de scores in het antwoord met de oorspronkelijke lijst. |
-| 4. De kwaliteit van de voorspellingen | Ik leg met één treffer uit wat de positie in de top 12 betekent en waarom een aankoop buiten de kandidatenlijst meetelt als gemist. |
-| 5. Van code naar cloud | Ik volg een commit door [GitHub Actions](https://github.com/r1057802/crosssell-iq/actions), toon de [healthcheck](https://crossselliq.salmonpond-b87be68e.germanywestcentral.azurecontainerapps.io/health) en licht het verschil tussen een deployment en een data-update toe. |
+| Stap | Wat ik laat zien | Wat ik erbij vertel |
+|---|---|---|
+| 1. Eén klant, twee methodes | Ik kies **Customer 08** en wissel bij *Product types* van **Baseline** naar **Personalized**. | Trousers staat bovenaan bij populariteit. Voor deze klant komt Sweater op één en verschijnt Blazer op drie. |
+| 2. Twee klanten, dezelfde methode | Ik open *Products* en wissel van **Customer 08** naar **Customer 06**. | Het eerste product verandert van een blazer in een hoodie. Vijf van de twaalf producten komen in beide lijsten voor. |
+| 3. Filteren met de assistent | Bij **Customer 06** kies ik *Ask assistant* en vraag ik “Toon alleen mijn persoonlijke aanbevelingen met een score van minstens 0,99.” | Alleen Sweater met score 0,9927 blijft over. De assistent filtert bestaande resultaten. De score geeft de relatieve rang aan en zegt niets over de kans dat de klant iets koopt. |
+| 4. De kwaliteit beoordelen | Ik open *Model performance* en toon de [testweek](#resultaten-van-de-testweek). | MAP@12 stijgt van 0,0181 naar 0,0550. De top twaalf bevat gemiddeld 11,38% van de gekochte producten. Een aankoop buiten de kandidatenlijst telt als gemist. |
+| 5. Van code naar cloud | Ik toon de [workflow en het budget](#technisch-bewijs) en open de [healthcheck](https://crossselliq.salmonpond-b87be68e.germanywestcentral.azurecontainerapps.io/health). | GitHub Actions publiceert de applicatie na een merge naar `main`. De voorspellingen komen uit een afzonderlijke, private Gold-export. |
 
-Bij de definitieve publicatie verzamel ik nog screenshots van de geslaagde workflow, het Azure-budget, de twee aanbevelingsmodi en het antwoord van de assistent. Bij schermafbeeldingen scherm ik klantcodes en accountgegevens af.
+<details>
+<summary>De twee ranglijsten en het antwoord van de assistent bekijken</summary>
+
+**Customer 08 · Baseline**
+
+![Trousers en Sweater bovenaan de algemene populariteitslijst](images/forecast-baseline.png)
+
+**Customer 08 · Personalized**
+
+![Sweater, Trousers en Blazer bovenaan de persoonlijke rangschikking](images/forecast-personalized.png)
+
+**Customer 06 · Ask assistant**
+
+![De assistent gebruikt filter_recommendations en toont alleen Sweater met 0,9927](images/assistant-filter.png)
+
+</details>

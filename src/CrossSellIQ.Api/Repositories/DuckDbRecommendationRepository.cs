@@ -173,6 +173,7 @@ public sealed class DuckDbRecommendationRepository(DuckDbConnectionFactory conne
         command.CommandText = """
             SELECT split, reference_date, level, model, k, customers, precision_at_k, recall_at_k, hit_rate_at_k, map_at_k, chosen
             FROM gold.model_evaluation
+            WHERE chosen OR model IN ('baseline', 'logreg', 'boosting')
             ORDER BY level, split, k, model
             """;
 

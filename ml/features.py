@@ -146,13 +146,15 @@ def prepare_reference(con, ref_date: date, with_targets: bool):
             WHERE t.transaction_date < $ref
             GROUP BY t.customer_id
         ),
-        types AS (SELECT customer_id, count(*) AS n_cats, sum(n) AS n_total FROM hist_types GROUP BY customer_id),
+        types AS (SELECT customer_id, count(*) AS n_cats, sum(n) AS n_total, sum(n_recent) AS recent_total
+                  FROM hist_types GROUP BY customer_id),
         median_age AS (SELECT median(age) AS m FROM silver.customers)
         SELECT
             p.customer_id,
             p.avg_price,
             ty.n_cats,
             ty.n_total,
+            ty.recent_total,
             coalesce(c.age, (SELECT m FROM median_age)) AS age
         FROM prices p
         JOIN types ty USING (customer_id)
@@ -278,7 +280,8 @@ def prepare_reference(con, ref_date: date, with_targets: bool):
     con.execute("CREATE OR REPLACE TEMP TABLE targets AS SELECT DISTINCT customer_id, category FROM target_products")
 
 
-def feature_frame(con, selection: str, prefix: str | None = None, sample_prefixes: str | None = None):
+def feature_frame(con, selection: str, prefix: str | None = None, sample_prefixes: str | None = None,
+                  *, include_shares: bool = False):
     """Return the candidate rows (every recommendable type) with features as a pandas DataFrame.
 
     selection:
@@ -309,6 +312,11 @@ def feature_frame(con, selection: str, prefix: str | None = None, sample_prefixe
         params,
     )
     affinity = " + ".join(f"cg.g{i} * kg.g{i}" for i in range(len(INDEX_GROUPS)))
+    # Keep the optional validation columns out of the regular thirteen-week training frames.
+    shares = """
+            coalesce(h.n / cf.n_total, 0) AS t_share,
+            coalesce(h.n_recent / nullif(cf.recent_total, 0), 0) AS t_recent_share,
+    """ if include_shares else ""
     return con.execute(
         f"""
         WITH co AS (
@@ -324,6 +332,7 @@ def feature_frame(con, selection: str, prefix: str | None = None, sample_prefixe
             k.target,
             ln(1 + coalesce(h.n, 0)) AS t_count,
             ln(1 + coalesce(h.n_recent, 0)) AS t_recent,
+            {shares}
             least(coalesce(h.days_since, {MAX_DAYS_SINCE}), {MAX_DAYS_SINCE})::DOUBLE AS t_days_since,
             ct.cat_pop7,
             ct.cat_trend,

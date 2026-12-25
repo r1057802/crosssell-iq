@@ -28,7 +28,7 @@ def per_customer(frame: pd.DataFrame, score_column: str, k: int, item_column: st
     relevant.index = relevant.index.astype(str)
     top = top_k(frame, score_column, k, item_column)
     customers = top["customer_id"].astype(str).to_numpy()
-    keep = np.isin(customers, relevant.index)
+    keep = pd.Index(customers).isin(relevant.index)
     customers, hit = customers[keep], top["target"].to_numpy()[keep]
     rank = top["rank"].to_numpy()[keep]
     cumulative = pd.Series(hit).groupby(customers).cumsum().to_numpy()
