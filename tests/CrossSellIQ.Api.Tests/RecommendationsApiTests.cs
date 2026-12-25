@@ -93,7 +93,7 @@ public class RecommendationsApiTests
         var rows = await client.GetFromJsonAsync<List<ModelEvaluation>>("/api/model-evaluation");
 
         Assert.NotNull(rows);
-        Assert.Contains(rows, r => r.Model == "ensemble" && r.Chosen);
+        Assert.Contains(rows, r => r.Model == "boosting" && r.Chosen);
     }
 
     [Fact]
