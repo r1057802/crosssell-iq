@@ -34,7 +34,7 @@ from features import (  # noqa: E402
     FEATURES, REASON_FEATURES, feature_frame, last_transaction_date, prepare_reference, reference_dates,
     source_signature,
 )
-from model import MODEL_NAMES, build_bundle, fit_models, model_scores  # noqa: E402
+from model import MODEL_NAMES, build_bundle, fit_models  # noqa: E402
 from product_features import (  # noqa: E402
     PRODUCT_FEATURES, PRODUCT_REASON_FEATURES, prepare_products, product_frame, relevant_products,
 )
@@ -99,11 +99,13 @@ def fit_on(weeks, dates, level):
     return fit_models(X, y)
 
 
-def evaluate(level, week, bundle, split, ref):
+def evaluate(level, week, models, split, ref):
     """Metric rows for the baseline and every model on one week, and the per-customer results."""
     settings = LEVELS[level]
     frame = week[level]
-    scored = frame.assign(baseline=frame[settings["baseline"]], **model_scores(bundle, frame))
+    X = frame[settings["features"]]
+    scores = {name: models[name].predict_proba(X)[:, 1] for name in MODEL_NAMES}
+    scored = frame.assign(baseline=frame[settings["baseline"]], **scores)
     relevant = week["relevant"] if level == "product" else None
     rows, customers = [], {}
     for name in ("baseline", *MODEL_NAMES):
@@ -129,19 +131,16 @@ def train_level(level, weeks, refs):
     rows = []
     for fold in refs["folds"]:
         started = time.perf_counter()
-        bundle = build_bundle(fit_on(weeks, fold["train"], level), weeks[fold["valid"]][level],
-                              settings["features"], settings["reasons"])
-        rows += evaluate(level, weeks[fold["valid"]], bundle, "validation", fold["valid"])[0]
+        models = fit_on(weeks, fold["train"], level)
+        rows += evaluate(level, weeks[fold["valid"]], models, "validation", fold["valid"])[0]
         print(f"  {level} fold {fold['valid']} ({time.perf_counter() - started:.0f} s)", flush=True)
     selection = pd.DataFrame([r for r in rows if r["model"] in MODEL_NAMES and r["k"] == settings["select_k"]])
     best = selection.groupby("model")["map_at_k"].mean().idxmax()
 
-    # The final models learn from the 8 weeks before the test week. The ensemble's percentiles use the last
-    # validation week as fixed reference set.
-    bundle = build_bundle(fit_on(weeks, refs["train"], level), weeks[refs["folds"][-1]["valid"]][level],
-                          settings["features"], settings["reasons"])
-    bundle["chosen"] = best
-    test_rows, customers = evaluate(level, weeks[refs["test"]], bundle, "test", refs["test"])
+    models = fit_on(weeks, refs["train"], level)
+    bundle = build_bundle(models, weeks[refs["folds"][-1]["valid"]][level],
+                          settings["features"], settings["reasons"], best)
+    test_rows, customers = evaluate(level, weeks[refs["test"]], models, "test", refs["test"])
     rows += test_rows
     for r in rows:
         r["chosen"] = r["model"] == best

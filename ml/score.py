@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from evaluation import top_k  # noqa: E402
 from features import source_signature, feature_frame, last_transaction_date, prepare_reference, reference_dates  # noqa: E402
-from model import display_scores, model_scores, reasons  # noqa: E402
+from model import display_scores, ranking_scores, reasons  # noqa: E402
 from product_features import prepare_products, product_frame  # noqa: E402
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -43,7 +43,7 @@ def score_level(con, bundle, chunks, make_frame, item, k, table):
         started = time.perf_counter()
         frame = make_frame(chunk)
         # Ranked by the chosen model's output, as in the evaluation; the stored score is its percentile.
-        frame["model_score"] = model_scores(bundle, frame)[bundle["chosen"]]
+        frame["model_score"] = ranking_scores(bundle, frame)
         frame["score"] = display_scores(bundle, frame["model_score"].to_numpy())
         frame["reason"] = reasons(bundle, frame)  # on all candidates: reasons compare within a customer
         top = top_k(frame, "model_score", k, item)
