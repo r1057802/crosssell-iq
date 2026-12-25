@@ -82,13 +82,17 @@ def row_count(con, catalog, table):
 
 
 def main():
-    if not SOURCE_PATH.exists():
-        raise FileNotFoundError(f"Database not found: {SOURCE_PATH}. Run python pipeline/run_pipeline.py first.")
+    export(SOURCE_PATH, TARGET_PATH, TEMP_PATH)
 
-    remove_database_file(TEMP_PATH)
-    con = duckdb.connect(str(TEMP_PATH))
+
+def export(source, target, temp):
+    if not source.exists():
+        raise FileNotFoundError(f"Database not found: {source}. Run python pipeline/run_pipeline.py first.")
+
+    remove_database_file(temp)
+    con = duckdb.connect(str(temp))
     try:
-        con.execute(f"ATTACH {duckdb_string(SOURCE_PATH)} AS source (READ_ONLY)")
+        con.execute(f"ATTACH {duckdb_string(source)} AS source (READ_ONLY)")
         target_catalog = con.execute("SELECT current_database()").fetchone()[0]
 
         source_tables = gold_tables(con, "source")
@@ -100,7 +104,7 @@ def main():
         if missing:
             raise RuntimeError(f"Missing gold tables: {missing}. Run python pipeline/run_pipeline.py first.")
 
-        print(f"Source: {SOURCE_PATH}")
+        print(f"Source: {source}")
         con.execute("CREATE SCHEMA gold")
         
         # Read the source primary key columns.
@@ -131,16 +135,16 @@ def main():
         con.execute("CHECKPOINT")
     except BaseException:
         con.close()
-        remove_database_file(TEMP_PATH)
+        remove_database_file(temp)
         raise
     con.close()
 
     # Replace the old file only after every check passed, so a half-written file is never left behind.
-    if TARGET_PATH.with_name(TARGET_PATH.name + ".wal").exists():
+    if target.with_name(target.name + ".wal").exists():
         raise RuntimeError("The export has a pending DuckDB write log. Close the writer and recover it before exporting.")
-    os.replace(TEMP_PATH, TARGET_PATH)
-    size_mb = TARGET_PATH.stat().st_size / 1_000_000
-    print(f"Exported: {TARGET_PATH} ({size_mb:.1f} MB)")
+    os.replace(temp, target)
+    size_mb = target.stat().st_size / 1_000_000
+    print(f"Exported: {target} ({size_mb:.1f} MB)")
 
 
 if __name__ == "__main__":

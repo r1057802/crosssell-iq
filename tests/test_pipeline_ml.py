@@ -62,6 +62,51 @@ class PipelineTests(unittest.TestCase):
 
 
 class ModelTests(unittest.TestCase):
+    def test_isolated_run_keeps_the_existing_model_and_database(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "source.duckdb"
+            saved = root / "models" / "model.joblib"
+            with duckdb.connect(str(path)) as db:
+                db.execute("CREATE TABLE original AS SELECT 1 AS id")
+            with patch.multiple(run_ml.train, DB_PATH=path, MODEL_PATH=saved), \
+                    patch.object(run_ml.train, "main") as fit, patch.object(score, "main") as scoring, \
+                    patch.object(export_gold, "export") as export, redirect_stdout(io.StringIO()):
+                run_ml.isolated_run()
+            copy, model_path = fit.call_args.args
+            self.assertNotEqual(copy, path)
+            self.assertEqual(copy.read_bytes(), path.read_bytes())
+            self.assertEqual(model_path, copy.parent / "models" / saved.name)
+            scoring.assert_called_once_with(copy, model_path)
+            source, target, temp = export.call_args.args
+            self.assertEqual(source, copy)
+            self.assertEqual(target.parent, copy.parent)
+            self.assertEqual(temp.parent, copy.parent)
+
+    def test_model_selection_uses_validation_even_when_test_winner_changes(self):
+        # Identical candidate sets. Only the test target reverses the order.
+        refs = reference_dates(date(2020, 9, 22))
+        settings = run_ml.train.LEVELS["category"]
+        weeks = {}
+        for day in {refs["test"], *refs["train"], *(d for fold in refs["folds"] for d in fold["train"])}:
+            frame = pd.DataFrame({name: [1., 0.] for name in settings["features"]})
+            frame["customer_id"] = "customer"
+            frame["category"] = ["A", "B"]
+            frame["target"] = [0, 1] if day == refs["test"] else [1, 0]
+            weeks[day] = {"category": frame}
+        classifier, ranker = Mock(), Mock()
+        classifier.predict_proba.return_value = np.array([[.9, .1], [.1, .9]])
+        ranker.predict.return_value = np.array([3., -2.])
+        models = {"logreg": classifier, "boosting": classifier, "lambdarank": ranker}
+        with patch.object(run_ml.train, "fit_on", return_value=models), redirect_stdout(io.StringIO()):
+            bundle, rows, _ = run_ml.train.train_level("category", weeks, refs)
+        self.assertEqual(bundle["chosen"], "lambdarank")
+        test = {r["model"]: r for r in rows if r["split"] == "test" and r["k"] == 5}
+        self.assertEqual(set(test), {"baseline", *model.MODEL_NAMES})
+        self.assertTrue(test["lambdarank"]["chosen"])
+        self.assertLess(test["lambdarank"]["map_at_k"], test["boosting"]["map_at_k"])
+        self.assertFalse(test["boosting"]["chosen"])
+
     def test_history_shares_and_extra_candidates_exclude_future_sales(self):
         with duckdb.connect() as db:
             db.execute("""
@@ -115,22 +160,35 @@ class ModelTests(unittest.TestCase):
     def test_scoring_uses_selected_model_and_retains_reasons(self):
         frame = pd.DataFrame({"customer_id": ["a", "a", "b", "b"], "x": [1., 2., 3., 4.]})
         with threadpool_limits(limits=1):
-            models = model.fit_models(frame[["x"]], [0, 0, 1, 1])
-            self.assertEqual(set(models), {"logreg", "boosting"})
+            models = model.fit_models(frame[["x"]], [0, 1, 1, 0], np.array([2, 2]))
+            self.assertEqual(set(models), {"logreg", "boosting", "lambdarank"})
             for name in models:
                 bundle = model.build_bundle(models, frame, ["x"], {"x": "recent"}, name)
-                expected = models[name].predict_proba(frame[["x"]])[:, 1]
+                expected = (models[name].predict(frame[["x"]]) if name == "lambdarank"
+                            else models[name].predict_proba(frame[["x"]])[:, 1])
                 scores = model.ranking_scores(bundle, frame)
                 np.testing.assert_array_equal(scores, expected)
                 np.testing.assert_array_equal(model.display_scores(bundle, scores),
                                               pd.Series(expected).rank(method="max", pct=True))
                 self.assertEqual(model.reasons(bundle, frame).tolist(), ["recent"] * 4)
 
+    def test_production_blend_uses_fixed_references_across_chunks(self):
+        frame = pd.DataFrame({"x": [0.2, 0.7, 0.8]})
+        boosting, ranker = Mock(), Mock()
+        boosting.predict_proba.side_effect = lambda X: np.column_stack((1 - X.x, X.x))
+        ranker.predict.side_effect = lambda X: -X.x.to_numpy()
+        bundle = model.build_bundle({"boosting": boosting, "lambdarank": ranker}, frame, ["x"], {}, model.BLEND)
+        all_scores = model.ranking_scores(bundle, frame)
+        np.testing.assert_allclose(all_scores, [.5, 2/3, 5/6])
+        pieces = [model.ranking_scores(bundle, part) for part in (frame.iloc[:2], frame.iloc[2:])]
+        np.testing.assert_array_equal(np.concatenate(pieces), all_scores)
+        np.testing.assert_array_equal(model.display_scores(bundle, all_scores), all_scores)
+
     def test_ranker_groups_keep_each_customer_week_separate(self):
         frame = pd.DataFrame({"customer_id": ["b", "a", "a"], "product_code": ["x", "z", "y"],
                               "x": [3., 2., 1.], "target": [0, 1, 0]})
-        X, y, groups = compare_rankers.grouped_week(frame, ["x"])
-        second = compare_rankers.grouped_week(frame.iloc[1:], ["x"])
+        X, y, groups = model.grouped_week(frame, ["x"], "product_code")
+        second = model.grouped_week(frame.iloc[1:], ["x"], "product_code")
         self.assertEqual(X[:, 0].tolist(), [1., 2., 3.])
         self.assertEqual(y.tolist(), [0, 1, 0])
         self.assertEqual(np.concatenate([groups, second[2]]).tolist(), [2, 1, 2])
@@ -217,6 +275,8 @@ class ModelTests(unittest.TestCase):
                 self.assertFalse(run_ml.up_to_date())
                 with duckdb.connect(str(db_path)) as db:
                     db.execute("UPDATE gold.ml_run SET completed = true")
+                self.assertFalse(run_ml.up_to_date())
+                bundle["training_version"] = model.TRAINING_VERSION
                 self.assertTrue(run_ml.up_to_date())
                 bundle["product"]["chosen"] = "retired"
                 self.assertFalse(run_ml.up_to_date())

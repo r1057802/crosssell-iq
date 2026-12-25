@@ -12,11 +12,31 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 SEED = 42
-MODEL_NAMES = ("logreg", "boosting")
+BLEND = "blend_75_25"
+MODEL_NAMES = ("logreg", "boosting", "lambdarank", BLEND)
+TRAINING_VERSION = 2
 
 
-def fit_models(X: pd.DataFrame, y) -> dict:
-    """Fit the two classifiers.
+def grouped_week(frame, features, item):
+    """Keep each customer's candidates contiguous within this week."""
+    ordered = frame.sort_values(["customer_id", item])
+    sizes = ordered.groupby("customer_id", sort=False, observed=True).size().to_numpy(np.int32)
+    return ordered[features].to_numpy(np.float32), ordered["target"].to_numpy(np.int8), sizes
+
+
+def fit_lambdarank(X, y, group):
+    from lightgbm import LGBMRanker
+
+    ranker = LGBMRanker(objective="lambdarank", lambdarank_truncation_level=15,
+                       n_estimators=150, learning_rate=0.1, num_leaves=15,
+                       min_child_samples=2000, n_jobs=6, random_state=SEED,
+                       deterministic=True, force_col_wise=True, verbosity=-1)
+    ranker.fit(X, y, group=group)
+    return ranker
+
+
+def fit_models(X: pd.DataFrame, y, groups) -> dict:
+    """Fit classifiers and a ranker with one group per customer per week.
 
     Logistic regression balances the rare positive rows against the negative ones.
     Gradient boosting (many small trees, each correcting the previous ones) can learn interactions, such as
@@ -28,16 +48,27 @@ def fit_models(X: pd.DataFrame, y) -> dict:
     # Large leaves keep boosting from memorizing the exact weekly values of one product type.
     boosting = HistGradientBoostingClassifier(max_iter=150, learning_rate=0.1, max_leaf_nodes=15,
                                               min_samples_leaf=2000, early_stopping=False, random_state=SEED)
-    return {"logreg": logreg.fit(X, y), "boosting": boosting.fit(X, y)}
+    return {"logreg": logreg.fit(X, y), "boosting": boosting.fit(X, y),
+            "lambdarank": fit_lambdarank(X, y, groups)}
+
+
+def predict(models, name, X):
+    if name == "lambdarank":
+        return models[name].predict(X)
+    return models[name].predict_proba(X)[:, 1]
+
+
+def score_reference(models, X):
+    """Fixed distributions from the last training week, never from test or scoring customers."""
+    return {name: np.sort(predict(models, name, X)) for name in models}
 
 
 def build_bundle(models: dict, reference: pd.DataFrame, features: list[str], reason_features: dict, chosen: str) -> dict:
-    """Use one fixed reference distribution for the selected model across all scoring chunks."""
     return {
         "features": list(features),
         "reason_features": dict(reason_features),
         "models": models,
-        "reference": {chosen: np.sort(models[chosen].predict_proba(reference[features])[:, 1])},
+        "reference": score_reference(models, reference[features]),
         "chosen": chosen,
     }
 
@@ -46,16 +77,27 @@ def percentile(sorted_reference: np.ndarray, values: np.ndarray) -> np.ndarray:
     return np.searchsorted(sorted_reference, values, side="right") / len(sorted_reference)
 
 
+def blend_scores(boosting, lambdarank, reference):
+    return (0.75 * percentile(reference["boosting"], boosting)
+            + 0.25 * percentile(reference["lambdarank"], lambdarank))
+
+
 def ranking_scores(bundle: dict, frame: pd.DataFrame) -> np.ndarray:
-    """Score only the model selected by walk-forward validation."""
+    """Use exactly the same raw scores and fixed blend as in evaluation."""
     chosen = bundle["chosen"]
     if chosen not in MODEL_NAMES:
         raise ValueError("Unsupported saved model. Run python ml/run_ml.py --force.")
-    return bundle["models"][chosen].predict_proba(frame[bundle["features"]])[:, 1]
+    X = frame[bundle["features"]]
+    models = bundle["models"]
+    if chosen == BLEND:
+        return blend_scores(predict(models, "boosting", X), predict(models, "lambdarank", X), bundle["reference"])
+    return predict(models, chosen, X)
 
 
 def display_scores(bundle: dict, values: np.ndarray) -> np.ndarray:
-    """Convert raw scores to reference percentiles for display."""
+    """A blend is already on the percentile scale."""
+    if bundle["chosen"] == BLEND:
+        return values
     return percentile(bundle["reference"][bundle["chosen"]], values)
 
 

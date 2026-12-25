@@ -13,10 +13,9 @@ import pandas as pd
 from sklearn.base import clone
 
 import train
-from compare_rankers import fit_lambdarank, grouped_week
 from evaluation import bootstrap_difference, per_customer, summarize
 from features import feature_frame, last_transaction_date, prepare_reference, reference_dates, source_signature
-from model import SEED, percentile
+from model import SEED, fit_lambdarank, grouped_week, percentile
 from product_features import prepare_products, product_frame, relevant_products
 
 SHARES = ["t_share", "t_recent_share"]
