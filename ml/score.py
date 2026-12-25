@@ -127,11 +127,11 @@ def check(con, bundles):
         raise AssertionError(f"{len(failed)} model check(s) failed: {failed}")
 
 
-def main():
-    if not MODEL_PATH.exists():
-        raise FileNotFoundError(f"Model not found: {MODEL_PATH}. Run python ml/train.py first.")
-    bundles = joblib.load(MODEL_PATH)
-    con = duckdb.connect(str(DB_PATH))
+def main(db_path=DB_PATH, model_path=MODEL_PATH):
+    if not model_path.exists():
+        raise FileNotFoundError(f"Model not found: {model_path}. Run python ml/train.py first.")
+    bundles = joblib.load(model_path)
+    con = duckdb.connect(str(db_path))
     try:
         con.execute("SET enable_progress_bar = false")
         # DuckDB keeps up to 80% of the RAM as cache by default; the models need that memory. Larger queries
