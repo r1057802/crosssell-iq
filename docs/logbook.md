@@ -2,7 +2,7 @@
 
 **Nicolas Diaz Valencia** · Applied Data Intelligence · Thomas More
 
-**Cloud & Ops en Artificial Intelligence** · Academiejaar 2026–2027 · Stand op 25 december 2026
+**Cloud & Ops en Artificial Intelligence** · Academiejaar 2026–2027 · Stand op 26 december 2026
 
 [Live demo](https://crossselliq.salmonpond-b87be68e.germanywestcentral.azurecontainerapps.io/) · [Opdracht](Cloud%26Ops_INTRO.pdf) · [Handleiding](../README.md) · [Cloudarchitectuur](deployment.md)
 
@@ -12,7 +12,7 @@
 
 Ik vergelijk twee ranglijsten voor dezelfde klant. De eerste volgt wat de voorbije week populair was. De tweede houdt ook rekening met de eigen aankoopgeschiedenis. De assistent kan de lijst filteren of een aanbeveling toelichten.
 
-Bij de [test met 31.485 kopers](#resultaten-van-de-testweek) steeg het gemiddelde aandeel gekochte producten dat in de top twaalf stond van **5,77% naar 11,38%**. De [live demo](#voorbereiding-op-de-demo) laat zien wat dat verschil voor de rangschikking betekent.
+Bij de [test met 31.485 kopers](#laatste-modelresultaten) steeg het gemiddelde aandeel gekochte producten dat in de top twaalf stond van **5,77% naar 11,51%**. De [live demo](#voorbereiding-op-de-demo) laat zien hoe de rangschikking per klant verschilt.
 
 ## Planning en uitvoering
 
@@ -25,7 +25,7 @@ Mijn projectvoorstel werd goedgekeurd. De deadline voor het voorstel was 30 sept
 | [3. Azure en automatische deployment](#3-azure-en-automatische-deployment) | 4 dec | 20 nov | Publieke site, automatische deployment en kostenbewaking | [PR #16](https://github.com/r1057802/crosssell-iq/pull/16) |
 | [4. Personalisatie en AI-assistent](#4-personalisatie-en-ai-assistent) | 18 dec | 11 dec | Aanbevelingen op twee niveaus, vergelijking en assistent | [PR #22](https://github.com/r1057802/crosssell-iq/pull/22) |
 
-De documentatie van milestone 4 volgde op 13 december. Na de deadlines volgden de [correctie en publicatie op 21 december en de proeven van 24 en 25 december](#controle-na-de-milestones). Daarna bespreek ik mijn [persoonlijke eindreflectie](#persoonlijke-eindreflectie), de [leerbewijzen](#leerpaden-en-bewijs) en de [demo](#voorbereiding-op-de-demo).
+De documentatie van milestone 4 volgde op 13 december. Na de deadlines volgden de [correctie en publicatie op 21 december en de proeven en publicatie van 24 tot 26 december](#controle-na-de-milestones). Daarna bespreek ik mijn [persoonlijke eindreflectie](#persoonlijke-eindreflectie), de [leerbewijzen](#leerpaden-en-bewijs) en de [demo](#voorbereiding-op-de-demo).
 
 ### Planning en geschatte werktijd
 
@@ -133,7 +133,7 @@ Ik wilde de toepassing bereikbaar maken via één publieke URL en geteste wijzig
 | Applicatie | Na een merge naar `main` bouwde en testte GitHub Actions de code, publiceerde het image in GitHub Container Registry en rolde het uit naar Azure Container Apps. Daarna controleerde de workflow `/health`. |
 | Data | Ik draaide de pipeline lokaal, vergeleek bij de export de aantallen per Gold-tabel met de bron, uploadde de database naar Azure Files en herstartte de revisie. De API las het bestand via een alleen-lezenkoppeling. |
 
-Bij de uitbreiding met modeltabellen zette ik eerst de bijgewerkte database klaar. De oude applicatie kon de extra tabellen negeren en de nieuwe had ze nodig. Voor volgende updates staat er sinds 25 december een [procedure met aparte bestandsversies](deployment.md#updating-the-database-in-the-cloud) klaar. De controle daarvan staat bij [sessie 22](#wat-er-op-25-december-online-stond).
+Bij de uitbreiding met modeltabellen zette ik eerst de bijgewerkte database klaar. De oude applicatie kon de extra tabellen negeren en de nieuwe had ze nodig. Voor volgende updates staat er sinds 25 december een [procedure met aparte bestandsversies](deployment.md#updating-the-database-in-the-cloud) klaar. De eerste volledige publicatie staat bij [sessie 23](#van-training-naar-de-live-demo).
 
 ### Drie problemen bij de eerste deployment
 
@@ -188,7 +188,7 @@ Voor de API is een product één `product_code`. De kleuren van dezelfde trui te
 
 - **Geheugen.** Bij een eerste poging gebruikte de pc 10 tot 12 GB en begon hij naar schijf uit te wijken. Ik stelde de geheugenlimiet van DuckDB in op 3 GB en gebruikte voor training en validatie een vaste steekproef van één achtste van de klanten. De selectie op het eerste teken van de klantcode maakt de proef herhaalbaar.
 - **Opslag.** Een nieuwe productcategorie paste niet in het `ENUM` dat DuckDB uit de eerste trainingsweek had afgeleid. Ik schreef de categorieën daarna als `VARCHAR` weg en bewaarde het model vóór het schrijven van de tabellen.
-- **Uitleg.** Een score van 0,98 betekent dat het item hoger scoort dan ongeveer 98% van de referentiekandidaten. Dat is geen aankoopkans. De reden bij een aanbeveling komt uit logistische regressie en is een benadering van de rangschikking van gradient boosting.
+- **Uitleg.** Een score van 0,98 bij een producttype betekent dat het hoger scoort dan ongeveer 98% van de referentiekandidaten. Bij producten combineert het model twee percentielscores. De scores geven geen aankoopkans. De toelichting komt uit logistische regressie en benadert de beslissing van de gekozen modellen.
 - **Assistent.** De eerste live vraag gaf een `502`. Het ingestelde Gemini-model was voor de gebruikte sleutel niet beschikbaar. Via `Agent__Model` kon ik overschakelen naar `gemini-3.5-flash-lite` en de vraag opnieuw testen. De sleutel staat als geheim in Azure. De assistent kan aanbevelingen ophalen, ze filteren, een item uitleggen of de evaluatiematen opvragen.
 
 **Bewijs**
@@ -267,7 +267,7 @@ De run van 21 december vergeleek ook een losse beslisboom en het gemiddelde van 
 
 Voor de top 12 producten is gradient boosting opnieuw getraind op dezelfde kandidaten als LambdaRank. De combinatie van 75% gradient boosting en 25% LambdaRank scoorde in alle vier de validatieweken hoger op MAP@12 dan gradient boosting alleen. Het gemiddelde steeg van 0,051372 naar 0,051598.
 
-Op dezelfde historische testweek steeg MAP@12 binnen deze proef van 0,056031 naar 0,056291. De winst van 0,000259 heeft een 95%-bootstrapinterval van −0,000070 tot +0,000597. Dat interval bevat nul en recall@12 daalde van 11,54% naar 11,51%. Daarom blijft LambdaRank een apart experiment. De proef is te herhalen met `ml/compare_rankers.py`.
+Op dezelfde historische testweek steeg MAP@12 binnen deze proef van 0,056031 naar 0,056291. De winst van 0,000259 heeft een 95%-bootstrapinterval van −0,000070 tot +0,000597. Dat interval bevat nul en recall@12 daalde van 11,54% naar 11,51%. Op dat moment bleef LambdaRank een apart experiment. De proef is te herhalen met `ml/compare_rankers.py`.
 
 [Vergelijkingsscript](../ml/compare_rankers.py) · [Volledige resultaten en commando’s](../README.md#optional-local-lambdarank-comparison)
 
@@ -294,9 +294,40 @@ In de week van 9 september vergeleek ik ook andere aanpassingen bij dezelfde 8.2
 
 De drie notebooks draaiden op een afzonderlijke databasekopie. Alle 47 datacontroles, 13 Python-tests en 74 .NET-tests slaagden. GitHub en de actieve Azure-revisie verwezen nog naar de versie van 21 december. De publieke API gaf negen voorbeeldklanten en dezelfde gekozen testscores als de lokale export. De experimenten hebben de gepubliceerde voorspellingen dus niet gewijzigd.
 
-Zonder `-Publish` controleert het nieuwe script de actieve versie, de beschikbare ruimte, de gezondheid van de API, de voorbeeldklanten en de gekozen testscores. Met `-Publish` krijgt de export een eigen bestandsnaam. Het script controleert de teruggedownloade kopie vóór het databasepad verandert. Bij een simulatie met een beschadigde kopie bleef het oorspronkelijke pad actief. De publicatiestap zelf is nog niet op Azure uitgevoerd.
+Zonder `-Publish` controleert het nieuwe script de actieve versie, de beschikbare ruimte, de gezondheid van de API, de voorbeeldklanten en de gekozen testscores. Met `-Publish` krijgt de export een eigen bestandsnaam. Het script controleert de teruggedownloade kopie vóór het databasepad verandert. Bij een simulatie met een beschadigde kopie bleef het oorspronkelijke pad actief. Op 25 december was de publicatiestap nog niet op Azure uitgevoerd.
 
 [Validatiecode](../ml/validate_changes.py) · [Controle en publicatie van Gold](deployment.md#updating-the-database-in-the-cloud)
+
+### Sessie 23 · 25 en 26 december 2026 · Volledige training en publicatie
+
+De volledige vergelijking draaide met `python ml/run_ml.py --isolated` op een kopie van de database. Zo bleef de vorige versie beschikbaar tijdens de training. Elke ronde gebruikte acht trainingsweken. Per niveau bepaalde de gemiddelde MAP op vier validatieweken welk model de voorspellingen zou maken.
+
+- **Producttypes.** LambdaRank leerde per klant en week welke types bovenaan moesten komen. Het behaalde gemiddeld 0,323600 MAP@5 tegenover 0,314044 voor gradient boosting.
+- **Producten.** De combinatie van 75% gradient boosting en 25% LambdaRank behaalde 0,051666 MAP@12 tegenover 0,051372 voor gradient boosting. De combinatie gebruikt voor beide percentielscores de laatste trainingsweek van elke ronde als vaste referentie. Dat verklaart het verschil met de losse proef van 24 december.
+
+#### Laatste modelresultaten
+
+De testweek liep van 16 tot en met 22 september 2020. De tabel vergelijkt de metingen voor dezelfde 31.485 kopers. De eerdere proeven gebruikten deze testweek ook. Een nieuwe periode zou meer zekerheid geven over de kleine winst tegenover het vorige model.
+
+| Maatstaf | Populariteit | Versie van 21 december | Versie van 26 december |
+|---|---:|---:|---:|
+| Producttypes · precision@1 | 0,2940 | 0,3343 | 0,3404 |
+| Producttypes · recall@5 | 0,4620 | 0,5077 | 0,5125 |
+| Producttypes · MAP@5 | 0,3010 | 0,3353 | 0,3402 |
+| Producten · recall@12 | 0,0577 | 0,1138 | 0,1151 |
+| Producten · MAP@12 | 0,0181 | 0,0550 | 0,0563 |
+
+De [bootstrapintervallen](../README.md#test-results) meten het verschil met populariteit. De proef van 24 december vergeleek de combinatie rechtstreeks met opnieuw getrainde gradient boosting. Daar bevatte het interval nul. De cijfers onderbouwen dus vooral de winst tegenover populariteit.
+
+Voor 23 tot en met 29 september 2020 staan voorspellingen klaar voor 1.360.868 klanten. Bij 87,5% staat Sweater of Trousers bovenaan. De bron stopt op 22 september, dus de werkelijke aankopen voor die nieuwe week ontbreken.
+
+#### Van training naar de live demo
+
+1. De Python-tests slaagden, maar de pakketcontrole meldde `CVE-2026-92786`. De workflow maakt alleen voor LightGBM 4.7.0 een tijdelijke uitzondering tot 26 januari 2027 om 00.00 UTC. De waarschuwing blijft zichtbaar. Het project gebruikt lokaal getrainde modellen en geen SHAP-voorspellingen. De uitzondering verhelpt de kwetsbaarheid niet.
+2. Na de [geslaagde branchcontrole](https://github.com/r1057802/crosssell-iq/actions/runs/51867297141) en [merge van pull request 26](https://github.com/r1057802/crosssell-iq/pull/26) draaide de nieuwe applicatie met de oude voorspellingen. GitHub Actions publiceert de applicatie. De voorspellingen staan apart op Azure Files.
+3. De nieuwe export bevatte alleen de negen API-tabellen. Voor de overdracht ging het opslagquotum tijdelijk van 1 naar 2 GiB. Na het terugdownloaden kwam de SHA-256 overeen. Daarna kreeg de app het nieuwe databasepad. Revisie `crossselliq--0000018` ontving al het verkeer en gaf dezelfde modelscores terug als de lokale export.
+4. De vorige export kwam overeen met de lokale herstelkopie. Alleen de nieuwste export bleef op de share en het quotum ging terug naar 1 GiB. De [publicatieprocedure](deployment.md#updating-the-database-in-the-cloud) beschrijft de controles en het herstel.
+5. Alle drie de notebooks draaiden op een afzonderlijke databasekopie. De 16 Python-tests en 74 .NET-tests slaagden. Alle negen demoklanten kregen vijf types en twaalf producten. De live assistent hield voor Customer 06 bij de grens van 0,98 één type over.
 
 ## Persoonlijke eindreflectie
 
@@ -320,7 +351,7 @@ Ook mijn planning kan beter. Ik kan uit mijn commits nog afleiden wanneer ik aan
 
 ### Wat ik uit het eindresultaat meeneem
 
-Voor concrete producten steeg de gemiddelde recall@12 van 5,77% naar 11,38%. Dat is bijna een verdubbeling, maar de meeste gekochte producten ontbraken nog steeds in de top twaalf. Een model kan een product pas bovenaan zetten als het dat product ook te zien krijgt.
+Voor concrete producten steeg de gemiddelde recall@12 van 5,77% naar 11,51%. Dat is bijna een verdubbeling, maar de meeste gekochte producten ontbraken nog steeds in de top twaalf. Een model kan een product pas bovenaan zetten als het dat product ook te zien krijgt.
 
 Op 25 december heb ik daarom extra kandidaten uit de leeftijdsgroep en de favoriete producttypes getest. In die validatieweek steeg het aandeel aankopen in de kandidatenlijst van 21,78% naar 21,89%, terwijl MAP@12 licht daalde. De open vraag is nu welke aankopen nog ontbreken en hoe die producten ook hoog genoeg in de top twaalf kunnen komen.
 
@@ -358,14 +389,14 @@ De tweede reeks bevat ook het onderdeel over Microsoft Copilot.
 
 ### Technisch bewijs
 
-Deze beelden zijn op 25 december 2026 vastgelegd. De drie beelden van de webapp staan bij de [demo](#voorbereiding-op-de-demo).
+Het budgetbewijs dateert van 25 december. De workflow en de beelden bij de [demo](#voorbereiding-op-de-demo) zijn op 26 december 2026 gecontroleerd.
 
 <details>
 <summary>GitHub Actions en Azure-budget bekijken</summary>
 
-De [workflow van 21 december](https://github.com/r1057802/crosssell-iq/actions/runs/50854942449) voltooide alle drie de jobs voor commit `a8258e9`. GitHub gaf bij de deployment een waarschuwing over de Node.js-versie van `azure/login@v2`.
+De [workflow op main](https://github.com/r1057802/crosssell-iq/actions/runs/51867568657) voltooide de build en tests, de publicatie van het image en de deployment voor commit `0996520`. De waarschuwingen staan bij de run.
 
-![Geslaagde build, publicatie en deployment met één waarschuwing](images/workflow-azure.png)
+![Geslaagde build, publicatie en deployment op main](images/workflow-azure.png)
 
 De volgende afbeelding toont de gefilterde JSON-uitvoer van Azure CLI. Het maandbudget bedraagt 10 in de facturatievaluta van het abonnement. Alle drie de waarschuwingen staan aan. De opdracht laat abonnementsgegevens en e-mailadressen weg.
 
@@ -379,14 +410,14 @@ az consumption budget show --budget-name budget-crossselliq --query "{amount:amo
 
 ## Voorbereiding op de demo
 
-Ik open de [webapp](https://crossselliq.salmonpond-b87be68e.germanywestcentral.azurecontainerapps.io/) vooraf zodat de container tijd heeft om op te starten. Deze stappen horen bij de versie die ik op 25 december heb gecontroleerd.
+Ik open de [webapp](https://crossselliq.salmonpond-b87be68e.germanywestcentral.azurecontainerapps.io/) vooraf zodat de container tijd heeft om op te starten. Deze stappen horen bij de versie die ik op 26 december heb gecontroleerd.
 
 | Stap | Wat ik laat zien | Wat ik erbij vertel |
 |---|---|---|
-| 1. Eén klant, twee methodes | Ik kies **Customer 08** en wissel bij *Product types* van **Baseline** naar **Personalized**. | Trousers staat bovenaan bij populariteit. Voor deze klant komt Sweater op één en verschijnt Blazer op drie. |
-| 2. Twee klanten, dezelfde methode | Ik open *Products* en wissel van **Customer 08** naar **Customer 06**. | Het eerste product verandert van een blazer in een hoodie. Vijf van de twaalf producten komen in beide lijsten voor. |
-| 3. Filteren met de assistent | Bij **Customer 06** kies ik *Ask assistant* en vraag ik “Toon alleen mijn persoonlijke aanbevelingen met een score van minstens 0,99.” | Alleen Sweater met score 0,9927 blijft over. De assistent filtert bestaande resultaten. De score geeft de relatieve rang aan en zegt niets over de kans dat de klant iets koopt. |
-| 4. De kwaliteit beoordelen | Ik open *Model performance* en toon de [testweek](#resultaten-van-de-testweek). | MAP@12 stijgt van 0,0181 naar 0,0550. De top twaalf bevat gemiddeld 11,38% van de gekochte producten. Een aankoop buiten de kandidatenlijst telt als gemist. |
+| 1. Eén klant, twee methodes | Ik kies **Customer 08** en wissel bij *Product types* van **Baseline** naar **Personalized**. | Trousers staat bovenaan bij populariteit. Voor deze klant komt Sweater op één en verschijnt Blazer op twee. |
+| 2. Twee klanten, dezelfde methode | Ik open *Products* en wissel van **Customer 08** naar **Customer 06**. | Het eerste product verandert van een blazer in een hoodie. Zes van de twaalf producten komen in beide lijsten voor. |
+| 3. Filteren met de assistent | Bij **Customer 06** kies ik *Ask assistant* en vraag ik “Toon alleen mijn persoonlijke aanbevelingen met een score van minstens 0,98.” | Alleen Sweater met score 0,9859 blijft over. De assistent filtert bestaande resultaten. De score geeft de relatieve rang aan en zegt niets over de kans dat de klant iets koopt. |
+| 4. De kwaliteit beoordelen | Ik open *Model performance* en toon de [testweek](#laatste-modelresultaten). | MAP@12 stijgt van 0,0181 naar 0,0563. De top twaalf bevat gemiddeld 11,51% van de gekochte producten. Een aankoop buiten de kandidatenlijst telt als gemist. |
 | 5. Van code naar cloud | Ik toon de [workflow en het budget](#technisch-bewijs) en open de [healthcheck](https://crossselliq.salmonpond-b87be68e.germanywestcentral.azurecontainerapps.io/health). | GitHub Actions publiceert de applicatie na een merge naar `main`. De voorspellingen komen uit een afzonderlijke, private Gold-export. |
 
 <details>
@@ -398,10 +429,14 @@ Ik open de [webapp](https://crossselliq.salmonpond-b87be68e.germanywestcentral.a
 
 **Customer 08 · Personalized**
 
-![Sweater, Trousers en Blazer bovenaan de persoonlijke rangschikking](images/forecast-personalized.png)
+![Sweater, Blazer en Trousers bovenaan de persoonlijke rangschikking](images/forecast-personalized.png)
 
 **Customer 06 · Ask assistant**
 
-![De assistent gebruikt filter_recommendations en toont alleen Sweater met 0,9927](images/assistant-filter.png)
+![De assistent gebruikt filter_recommendations en toont alleen Sweater met 0,9859](images/assistant-filter.png)
+
+**Model performance · Testweek**
+
+![LambdaRank haalt 0,3402 MAP@5 en de combinatie haalt 0,0563 MAP@12](images/model-performance.png)
 
 </details>

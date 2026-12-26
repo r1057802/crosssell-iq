@@ -6,7 +6,7 @@ CrossSellIQ ranks likely purchases for customers with purchase history. A produc
 
 [Open the live app](https://crossselliq.salmonpond-b87be68e.germanywestcentral.azurecontainerapps.io/) · [Model status](#model-status) · [Test results](#test-results) · [Demo and screenshots](docs/logbook.md#voorbereiding-op-de-demo)
 
-- **Personalized** uses a separate gradient boosting model for each ranking. This is the default on the web page.
+- **Personalized** ranks product types with LambdaRank and products with a weighted combination of gradient boosting and LambdaRank. This is the default view.
 - **Baseline** shows the same list to everyone, ranked by distinct buyers in the previous seven days.
 - **Ask assistant** filters or explains the existing results using the API. Gemini selects a function and the server builds the answer.
 
@@ -15,7 +15,7 @@ School project for Cloud & Ops and Artificial Intelligence, Thomas More (2026-20
 ## How it works
 
 ```
-data/raw/*.csv  ->  pipeline (Python + DuckDB)  ->  ml (scikit-learn)  ->  data/crossselliq.duckdb  ->  API (C#)  ->  web page
+data/raw/*.csv  ->  pipeline (Python + DuckDB)  ->  ml (scikit-learn + LightGBM)  ->  data/crossselliq.duckdb  ->  API (C#)  ->  web page
                     bronze -> silver -> gold        train, evaluate,       gold tables only            read-only     + assistant
                                                     score
 ```
@@ -112,14 +112,24 @@ Then train, evaluate, and score the personalized model:
 
 It prints the validation and test results of the baseline and the models for both levels, and ends with eleven `OK` checks on `gold.model_recommendations` and `gold.model_product_recommendations`. The local table `gold.ml_run` records a unique run ID shared with the model file. Refreshing Gold or starting training invalidates the run. Scoring checks both recommendation tables inside the transaction that marks the run complete. After an interruption, repeat `python ml/run_ml.py`. The export rejects incomplete runs. Existing databases without a run ID require one retraining before export.
 
-A second successful run prints `Model is up to date with the Silver data: nothing to do.`; use `--force` to train again. The steps can also run on their own: `ml\train.py` (train and evaluate) and `ml\score.py` (score every customer).
+A repeat run skips training when the Silver data, training version and completed run match. Use `--force` to replace the default run. To keep it intact, use the following command instead. It copies the local warehouse, retrains both levels and creates the model bundle and API export under a new `data/retraining-YYYYMMDD-HHMMSS/` folder. Allow disk space for the full copy and training files.
+
+```powershell
+.venv\Scripts\python.exe -B -u ml\run_ml.py --isolated
+```
+
+For an existing isolated run, skip training. To preview it locally, set the path in the same PowerShell session before step 4. Substitute the folder printed by your run. Remove the setting with `Remove-Item Env:Database__Path` when switching back to the default database.
+
+```powershell
+$env:Database__Path = (Resolve-Path .\data\retraining-20261225-182946\crossselliq_gold.duckdb).Path
+```
 
 | Command | Purpose |
 |---|---|
 | `.venv\Scripts\python.exe pipeline\check_quality.py` | Validate an existing database without changing it |
 | `.venv\Scripts\python.exe pipeline\raw_to_bronze.py` | Run one layer (also `bronze_to_silver.py`, `silver_to_gold.py`) |
 | `.venv\Scripts\python.exe pipeline\run_pipeline.py --full-refresh` | Rebuild everything from the raw files |
-| `.venv\Scripts\python.exe pipeline\export_gold.py` | Write the Gold tables the API reads (including the model tables) to `data/crossselliq_gold.duckdb`, the copy used in Azure |
+| `.venv\Scripts\python.exe pipeline\export_gold.py` | Write the Gold tables the API reads (including the model tables) to `data/crossselliq_gold.duckdb`, for the default run |
 
 Close local API processes and notebook kernels before writing to DuckDB. An active read-only connection in another process can block a writer. After running notebooks, clear all outputs and save before staging. Keep Kaggle data and generated files out of Git.
 
@@ -158,7 +168,7 @@ $env:GEMINI_API_KEY = ($entry -split '=', 2)[1].Trim().Trim('"').Trim("'")
 dotnet run --project src/CrossSellIQ.Api --launch-profile http
 ```
 
-For the [live demo](docs/logbook.md#voorbereiding-op-de-demo), select **Customer 06** and ask “Toon alleen mijn persoonlijke aanbevelingen met een score van minstens 0,99.” On 25 December 2026 this returned only *Sweater* (0.9927) from the five types and twelve products. The automated tests use simulated Gemini responses.
+For the [live demo](docs/logbook.md#voorbereiding-op-de-demo), select **Customer 06** and ask “Toon alleen mijn persoonlijke aanbevelingen met een score van minstens 0,98.” On 26 December 2026 this filter retained only *Sweater* (0.9859) from the five types and twelve products. The automated tests use simulated Gemini responses.
 
 ### Run the local stack with Docker Compose
 
@@ -236,7 +246,7 @@ $result.recommendations | Select-Object category, score, reason
 $result.products | Select-Object -First 2 rank, type, score, reason
 ```
 
-Anonymized excerpt for **Customer 08**, checked on Azure on 25 December 2026. Customer and product identifiers, product names, purchase history and nested product lists are omitted.
+Anonymized excerpt for **Customer 08**, checked on Azure on 26 December 2026. Customer and product identifiers, product names, purchase history and nested product lists are omitted.
 
 ```json
 {
@@ -244,34 +254,34 @@ Anonymized excerpt for **Customer 08**, checked on Azure on 25 December 2026. Cu
   "recommendations": [
     {
       "category": "Sweater",
-      "score": 0.9807,
+      "score": 0.9782,
       "reason": "Customers who buy the same product types often buy this one"
     },
     {
-      "category": "Trousers",
-      "score": 0.9655,
-      "reason": "Customers who buy the same product types often buy this one"
+      "category": "Blazer",
+      "score": 0.9644,
+      "reason": "This customer bought it before, and repeat purchases are common"
     }
   ],
   "products": [
     {
       "rank": 1,
       "type": "Blazer",
-      "score": 0.9939,
+      "score": 0.9928,
       "reason": "This customer bought it before, and repeat purchases are common"
     },
     {
       "rank": 2,
       "type": "Sweater",
-      "score": 0.9665,
-      "reason": "Bought by many customers in the last 7 days"
+      "score": 0.9666,
+      "reason": "Bought by many customers of the same age group in the last 7 days"
     }
   ],
   "message": null
 }
 ```
 
-`limit=2` restricts the type list. The separate product ranking still contains up to twelve items. A blazer can lead that list even when Blazer is outside the top two types. Each type also includes up to five popular products within that type.
+`limit=2` restricts the type list. The separate product ranking still contains up to twelve items. Here a blazer ranks first among products and Blazer ranks second among types. Each type also includes up to five popular products within that type.
 
 | Situation | Status | Response |
 |---|---|---|
@@ -284,7 +294,7 @@ Anonymized excerpt for **Customer 08**, checked on Azure on 25 December 2026. Cu
 
 ### `GET /api/example-customers`
 
-The endpoint includes only examples with personal rankings at both levels. Of the twelve examples in Gold, nine were eligible on 25 December 2026. The app opened with Customer 06. The two entries below are excerpts from that list. The labels replace the actual 64-character IDs.
+The endpoint includes only examples with personal rankings at both levels. Of the twelve examples in Gold, nine were eligible on 26 December 2026. The app opened with Customer 06. The two entries below are excerpts from that list. The labels replace the actual 64-character IDs.
 
 ```json
 [
@@ -297,11 +307,11 @@ The list is empty if either model table is missing or the local run is incomplet
 
 ### `GET /api/model-evaluation`
 
-Returns validation and test metrics from `gold.model_evaluation`. The current code returns popularity, logistic regression, gradient boosting and any other selected model from an older export. The deployed snapshot can include additional comparison rows. See [model status](#model-status) for which models generated the rankings. The list is empty before training.
+Returns metrics for popularity, logistic regression, gradient boosting and each selected model. The local `gold.model_evaluation` table also includes the other candidates. The page highlights the selected models and popularity on the test week. See [model status](#model-status).
 
 ### `POST /api/agent`
 
-Example request body for the demo filter is `{ "message": "Toon alleen mijn persoonlijke aanbevelingen met een score van minstens 0,99.", "customerId": "<64-character hash>" }`. Customer functions require a customer ID. Evaluation questions can omit it. The response includes `reply` and `toolCalls`.
+Example request body for the demo filter is `{ "message": "Toon alleen mijn persoonlijke aanbevelingen met een score van minstens 0,98.", "customerId": "<64-character hash>" }`. Customer functions require a customer ID. Evaluation questions can omit it. The response includes `reply` and `toolCalls`.
 
 | Situation | Status |
 |---|---|
@@ -338,16 +348,17 @@ The [recommendations endpoint](#api) supports a baseline fallback. The web page 
 
 ### Model status
 
-The app reads saved rankings from the Gold export of 21 December 2026. The following status was checked on 25 December.
+The full run completed on 26 December 2026. The [live performance page](https://crossselliq.salmonpond-b87be68e.germanywestcentral.azurecontainerapps.io/#performance) was verified against its Gold export that day. Each column shows mean MAP over the same four validation weeks. The highest mean at each level determines which model supplies the personalized ranking.
 
-| Method | Role | Used for the live rankings? |
-|---|---|---|
-| Popularity | Reference for both levels | Yes, in Baseline mode |
-| Gradient boosting | Two models, one for types and one for candidate products | Yes, both personalized lists |
-| Logistic regression | Regular training comparison and source of approximate explanations | Explanations only |
-| Decision tree and three-model average | Historical comparisons from the December run, removed from regular training | No |
-| LambdaRank and the 75/25 blend | [Product experiment](#optional-local-lambdarank-comparison) and [type validation](#validation-experiments-on-25-december-2026) | No |
-| Extra type shares, expanded candidates and larger samples | Local validation experiments | No |
+| Method | Types, MAP@5 | Products, MAP@12 | Role in the app |
+|---|---:|---:|---|
+| Popularity | 0.283988 | 0.018628 | Baseline at both levels |
+| Logistic regression | 0.299584 | 0.048185 | Approximate explanations |
+| Histogram gradient boosting | 0.314044 | 0.051372 | 75% of the product score |
+| LambdaRank | **0.323600** | 0.051326 | Type ranking and 25% of the product score |
+| Weighted blend | 0.317498 | **0.051666** | Product ranking |
+
+The API identifies the winners as `lambdarank` and `blend_75_25`. The [candidate and feature experiments](#validation-experiments-on-25-december-2026) remain separate.
 
 ### Features and training
 
@@ -362,7 +373,7 @@ The app reads saved rankings from the Gold export of 21 December 2026. The follo
 | Product types (`ml/features.py`) | how often and how recently the customer bought the type (`t_count`, `t_recent`, `t_days_since`); buyers in the last 7 days and the trend against the week before (`cat_pop7`, `cat_trend`); share of the type in the same week one year earlier (`cat_season_share`); how often owners of the customer's other types also own this one (`co_max`); match with the customer's index groups, age, and price level (`group_affinity`, `age_gap`, `price_gap`); number of types the customer bought (`n_cats`) |
 | Products (`ml/product_features.py`) | how often and how recently the customer bought the product (`p_count`, `p_days_since`); buyers in the last 7 days, overall and in the customer's age group, and the trend (`p_pop7`, `p_age_group_pop7`, `p_trend`); days since the product was first sold (`p_new_days`); share and recency of the product's type for this customer (`type_share`, `type_days_since`); match with the customer's age and price level (`age_gap`, `price_gap`) |
 
-Regular training compares standardized logistic regression with histogram gradient boosting (`HistGradientBoostingClassifier`, 150 iterations). Each level uses its validation winner for ranking.
+Regular training compares four rankings at each level. Logistic regression and histogram gradient boosting classify each candidate. LightGBM LambdaRank learns the order within each customer's list for a given week. The fourth ranking combines the boosting and LambdaRank percentiles with fixed weights of 75% and 25%. Each fold uses its last training week as the percentile reference.
 
 **Walk-forward cross-validation.** Ordinary k-fold would train on weeks after the week it predicts, so the split follows time:
 
@@ -382,32 +393,31 @@ Metrics are averaged over customers who bought eligible items in the target week
 
 ### Test results
 
-The run of 21 December 2026 selected gradient boosting at both levels. The separate test covered 31,485 buyers during 16–22 September 2020.
+The final evaluation covered 31,485 buyers during 16–22 September 2020. The selection rule uses validation weeks only. Earlier experiments examined this same historical test week, so another period would help assess how well small differences generalize.
 
-| Measure | Baseline | Personalized (gradient boosting) | Gain (95% bootstrap interval) |
+| Measure | Popularity | Personalized | Gain over popularity (95% bootstrap interval) |
 |---|---|---|---|
-| Product types, precision@1 | 0.2940 | 0.3343 | +0.0403 (+0.0355 to +0.0449) |
-| Product types, recall@5 | 0.4620 | 0.5077 | +0.0458 (+0.0430 to +0.0487) |
-| Product types, MAP@5 | 0.3010 | 0.3353 | +0.0343 (+0.0321 to +0.0364) |
-| Products, recall@12 | 0.0577 | 0.1138 | +0.0560 (+0.0531 to +0.0589) |
-| Products, MAP@12 | 0.0181 | 0.0550 | +0.0369 (+0.0352 to +0.0387) |
+| Product types, precision@1 | 0.2940 | 0.3404 | +0.0464 (+0.0411 to +0.0513) |
+| Product types, recall@5 | 0.4620 | 0.5125 | +0.0506 (+0.0474 to +0.0537) |
+| Product types, MAP@5 | 0.3010 | 0.3402 | +0.0392 (+0.0367 to +0.0418) |
+| Products, recall@12 | 0.0577 | 0.1151 | +0.0574 (+0.0547 to +0.0600) |
+| Products, MAP@12 | 0.0181 | 0.0563 | +0.0382 (+0.0363 to +0.0400) |
 
-Gradient boosting beat popularity on MAP in all four validation weeks. Mean MAP@5 for product types was 0.3183 versus 0.2840. Mean MAP@12 for products was 0.0518 versus 0.0186. On the test week, product MAP@12 was about three times the baseline, while the top 12 still covered only 11.38% of purchases on average.
+The top twelve covered 11.51% of purchases per buyer on average. Product MAP@12 was about three times the popularity baseline. The [separate comparison with boosting](#optional-local-lambdarank-comparison) found a much smaller difference.
 
 The intervals use 1,000 paired bootstrap samples of the test customers. Gains use unrounded scores. Precision@1 equals MAP@1, so they share the same interval. The local tables `gold.model_evaluation` and `gold.model_significance` contain the measurements. The export includes only the former.
 
 The Kaggle competition evaluated individual articles including colour. CrossSellIQ groups colours and evaluates customers with purchase history, so the scores cannot be compared directly with the leaderboard.
 
-**Scores and reasons.** Each personalized score is a percentile relative to the candidate scores at that level in the last validation week. A score of 0.95 ranks above roughly 95% of reference candidates. It gives no purchase probability. The displayed reason uses the largest positive contribution relative to the customer's other candidates in logistic regression. It approximates the boosting model's decision.
+**Scores and reasons.** The final reference week starts on 9 September 2020. A type score of 0.95 puts the item above roughly 95% of reference candidates. A product score combines two percentiles. Neither score estimates the probability of purchase. The displayed reason uses the largest positive contribution relative to the customer's other candidates in logistic regression. It approximates the ranking and cannot explain the exact decisions of the selected models.
 
-**Limitations.** Of the 1,360,868 customers with predictions, 92.5% had Sweater or Trousers in first place. For 90.4%, the first product type had the same explanation about similar customers. For individual products, the most common explanations were age-group popularity and repeat purchases. The model uses a static snapshot. New transactions require running the pipeline and `ml/run_ml.py` again.
+**Limitations.** For the prediction window of 23–29 September 2020, 87.5% of the 1,360,868 scored customers had Sweater or Trousers in first place. For 89.5%, the leading type had the same reason about similar customers. The data ends on 22 September, so purchases in the prediction window are unknown. New transactions require a pipeline run, retraining and a fresh Gold publication.
 
 ### Optional local LambdaRank comparison
 
-After a completed ML run, use the local database and saved model to compare product rankings. The following optional experiments require LightGBM.
+The standalone product experiment below predates the integrated comparison. It uses the default local database and model. LightGBM is part of `requirements.txt`.
 
 ```powershell
-.venv\Scripts\python.exe -m pip install lightgbm==4.7.0
 .venv\Scripts\python.exe -B -u ml\compare_rankers.py
 ```
 
@@ -419,7 +429,7 @@ The script opens DuckDB read-only and groups candidates by customer and week. Ea
 | LambdaRank | 0.051326 | 0.054960 |
 | 75/25 blend | 0.051598 | 0.056291 |
 
-Compare these results within this experiment because the models were fitted again. The blend gained 0.000259 MAP@12 over the refitted boosting model. The paired 95% bootstrap interval spans −0.000070 to +0.000597 across 31,485 buyers. Recall@12 fell from 11.54% to 11.51%. The app keeps its existing predictions. A new time period would help test whether the small gain persists.
+Compare these results within this experiment because the models were fitted again. The blend gained 0.000259 MAP@12 over the refitted boosting model. The paired 95% bootstrap interval spans −0.000070 to +0.000597 across 31,485 buyers. Recall@12 fell from 11.54% to 11.51%. This experiment did not change the app. The later integrated run used a fixed training reference per fold for the blend and selected it on validation MAP@12. A new time period would help test whether the small gain persists.
 
 The script writes `validation.csv`, `selection.json` and `comparison.csv` under the private `data/ranker_comparison/<run_id>/` directory. It recomputes the four earlier training weeks in memory on every run.
 
@@ -452,7 +462,7 @@ The extra features measure each type's share of the customer's lifetime and last
 | LambdaRank | 0.324378 | 48.91% | 80.72% |
 | 75% boosting and 25% LambdaRank | 0.321046 | 48.69% | 82.40% |
 
-LambdaRank led on MAP@5 in each week. The concentration column averages the two most frequent first choices within each validation week. Its population consists of sampled buyers, while the 92.5% figure above covers all scored customers on a different date. Recheck LambdaRank with eight training weeks per fold before considering a production change.
+LambdaRank led on MAP@5 in each week. The concentration column averages the two most frequent first choices within each validation week among sampled buyers. The [full comparison](#model-status) subsequently confirmed the lead using eight training weeks per fold.
 
 ## Configuration
 

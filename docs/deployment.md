@@ -109,7 +109,7 @@ The next merge to `main` deploys the newest commit again.
 
 At Milestone 3, updates replaced the file on the share and restarted the revision. An interrupted upload once left the app reading an incomplete file. The procedure below keeps the active file available and verifies a separate copy before switching paths.
 
-As of 25 December 2026, the read-only check has run against Azure. A simulated corrupt transfer left the active path unchanged. The versioned upload has yet to run on Azure.
+On 26 December 2026 the first versioned upload switched the public API from the December 21 export to the new rankings. Azure Files holds only the latest export. An identical copy of the previous export was verified locally before removing it from the share.
 
 ### Check the current version
 
@@ -121,37 +121,33 @@ git ls-remote origin refs/heads/main
 .\deploy\Publish-Gold.ps1
 ```
 
-Compare the Git SHA with the image tag, then check the ready revision, health, demo count and selected test scores. On 25 December 2026, `main` and revision `crossselliq--0000015` both used `a8258e9`. The app reported nine example customers, MAP@5 of 0.335319 and MAP@12 of 0.055014. See the [deployment and budget evidence](logbook.md#technisch-bewijs) and [model status](../README.md#model-status).
+Compare the Git SHA with the image tag, then check the ready revision, health, demo count and selected test scores. At publication, [the workflow for `0996520`](https://github.com/r1057802/crosssell-iq/actions/runs/51867568657) deployed revision `crossselliq--0000017`. The data switch created `crossselliq--0000018` with the same image and the path `/data/crossselliq_gold-c35d23b2694ffa13.duckdb`. It returned nine demo customers, LambdaRank MAP@5 of 0.340246 and blend MAP@12 of 0.056291. Later code deployments can change the revision while keeping this data. See the [demo evidence](logbook.md#voorbereiding-op-de-demo).
 
 ### Publish new predictions
 
-Only do this after deciding to replace the predictions. Close the local API and notebook kernels before training. Run the pipeline for new input files. Use `--force` when deliberately retraining on unchanged data. Allow each command to finish successfully before continuing.
+Skip this step for a documentation or code release. Choose one source for new predictions.
+
+- **Default training.** After a successful pipeline run and `ml/run_ml.py`, use `.\deploy\Publish-Gold.ps1 -Publish`. This checks the default model bundle and rebuilds the export from the default database.
+- **Isolated training.** After `ml/run_ml.py --isolated`, use the exact folder printed by that run. It already contains the export. Keep the matching warehouse alongside it. The following example is a read-only comparison for the December release.
 
 ```powershell
-.venv\Scripts\python.exe -B pipeline\run_pipeline.py
-if ($LASTEXITCODE -ne 0) { throw 'Pipeline failed' }
-.venv\Scripts\python.exe -B -u ml\run_ml.py
-if ($LASTEXITCODE -ne 0) { throw 'ML run failed' }
+$run = 'retraining-20261225-182946'
+.\deploy\Publish-Gold.ps1 -RunFolder $run
 ```
 
-Check the selected model, validation and test scores and the eleven scoring checks. The experiment scripts leave production predictions alone. The publisher builds a fresh export from a completed, matching local run.
+Check the selected models, MAP values and available space. The script checks the completed run, table list, row counts, exported columns and evaluation rows against the isolated warehouse. It requires the exact folder name and never falls back to the default export for this mode.
 
-The initial 1 GiB share held a 665,071,616-byte file on 25 December. The remaining 408,670,208 bytes cannot hold a second export of the same size. For the first versioned upload, check the budget and increase the quota to 2 GiB if still needed. Keeping two copies and downloading one for verification uses additional storage and network traffic. Check available space each time.
+The share normally holds one export within 1 GiB. If the free space is insufficient for a second file, review available credit and costs before temporarily increasing the quota. The December upload required 2 GiB during the switch. Stored data, file operations and transfers can consume credit. Avoid concurrent releases.
+
+For a **new**, reviewed isolated run, publish with the selected folder name. The December file is already live, so do not republish it.
 
 ```powershell
-az storage share-rm update --resource-group rg-crossselliq --storage-account stcrossselliq1057 --name gold-data --quota 2 --output none
-if ($LASTEXITCODE -ne 0) { throw 'Quota update failed' }
-.\deploy\Publish-Gold.ps1 -Publish
+.\deploy\Publish-Gold.ps1 -RunFolder $run -Publish
 ```
 
-The [publisher](../deploy/Publish-Gold.ps1) uploads a new filename, downloads it into the ignored local data directory, checks its SHA-256 digest and then updates `Database__Path`. It waits for the new revision and checks the public API. Leave the old database available for rollback. Avoid concurrent releases. If the upload or verification fails, the previous path stays active. Inspect any partial file before retrying. Never overwrite the active database.
+The [publisher](../deploy/Publish-Gold.ps1) uses a filename derived from the SHA-256 digest. It rejects an existing name, downloads the new file to the ignored data directory, verifies the digest and switches `Database__Path` only after a successful check. It waits for the revision and checks health, example customers and selected metrics. For isolated runs it also compares the two live model names and MAP values with the export.
 
-If the revision fails after switching, use the previous path printed by the script. The following example restores the original deployment. For subsequent releases substitute the actual rollback path.
-
-```powershell
-az containerapp update --name crossselliq --resource-group rg-crossselliq --set-env-vars "Database__Path=/data/crossselliq_gold.duckdb" --output none
-.\deploy\Publish-Gold.ps1
-```
+**Rollback and cleanup.** Before removing an old export, verify a local recovery copy against its cloud SHA-256, confirm the new revision serves all traffic and test both rankings and the assistant. If the switch fails, change `Database__Path` back to the previous path printed by the publisher. If that file has been removed, first upload and verify its local copy under the previous name. An image rollback alone cannot restore a missing file. Once the new version is confirmed, keep only the latest file on the share and restore the original 1 GiB quota if it fits. The publisher leaves cleanup and quota changes to the operator.
 
 For schema changes, publish a backwards-compatible database before merging code that requires the new tables. Keep the existing API working throughout the transition.
 
@@ -187,12 +183,12 @@ Cost control for the assistant:
 
 ## Costs and cost control
 
-The project runs on an **Azure for Students** subscription: a student credit without a credit card. When the credit runs out, the resources stop; nothing is charged.
+The project uses [Azure for Students](https://azure.microsoft.com/en-us/free/students). The subscription's [spending limit](https://learn.microsoft.com/en-us/azure/billing/billing-spending-limit) was on at publication. Check remaining credit before increasing storage. Reaching the spending limit can interrupt service. Budget alerts only send notifications.
 
 | Resource | What drives the cost | Cost control |
 |---|---|---|
 | Container App | vCPU-seconds and GiB-seconds while a replica runs, plus requests | `minReplicas: 0`: no replica runs while nobody uses the app. Small size: 0.5 vCPU and 1 GiB. `maxReplicas: 1` caps the cost under load |
-| Azure Files | stored data, transfers and transactions | About 665 MB per export. Check space for the new and rollback copies before publishing. |
+| Azure Files | stored data, transfers and transactions | About 673 MB for the December 26 export. Check space for the new and rollback copies before publishing. |
 | Gemini API (assistant) | none: free tier, project without billing | Rate limit in the API, one model call per question; above the free quota Gemini refuses instead of charging |
 | Log Analytics | ingested log data | One small app with little traffic produces little log data |
 | GitHub Container Registry | none | Free for public packages |
